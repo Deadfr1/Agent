@@ -16,6 +16,21 @@ def create_quote_draft(
     if not confirmed or not product_quantities:
         raise ValueError("Product and quantity require explicit customer confirmation")
 
+    products: list[tuple[Product, int]] = []
+    for product_id, quantity in product_quantities:
+        if quantity < 1:
+            raise ValueError("Quantity must be positive")
+        product = session.get(Product, product_id)
+        if product is None:
+            raise LookupError("Unknown product")
+        attributes = product.attributes if isinstance(product.attributes, dict) else {}
+        if (
+            attributes.get("catalog_source") == "softline_yml"
+            and attributes.get("available") is False
+        ):
+            raise ValueError("Product is unavailable")
+        products.append((product, quantity))
+
     subtotal = Decimal("0")
     draft = QuoteDraft(
         conversation_id=conversation_id,
@@ -26,13 +41,7 @@ def create_quote_draft(
     session.flush()
 
     rows: list[tuple[str, str, int, Decimal | None, Decimal | None]] = []
-    for product_id, quantity in product_quantities:
-        if quantity < 1:
-            raise ValueError("Quantity must be positive")
-        product = session.get(Product, product_id)
-        if product is None:
-            raise LookupError("Unknown product")
-
+    for product, quantity in products:
         unit = product.price
         line = unit * quantity if unit is not None else None
         if line is not None:

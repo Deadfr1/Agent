@@ -6,7 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db import Base
-from app.models import Conversation, Product
+from app.models import Conversation, Product, QuoteDraft
 from app.quotes import create_quote_draft
 
 
@@ -46,3 +46,29 @@ def test_quote_requires_confirmation_and_calculates_exact_totals():
                 {},
                 confirmed=False,
             )
+
+
+def test_quote_rejects_source_unavailable_product():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        conversation = Conversation(session_token="unavailable-quote", status="open")
+        product = Product(
+            source_key="unavailable",
+            sku="SKU-UNAVAILABLE",
+            title="Unavailable product",
+            attributes={"catalog_source": "softline_yml", "available": False},
+        )
+        db.add_all([conversation, product])
+        db.commit()
+
+        with pytest.raises(ValueError, match="unavailable"):
+            create_quote_draft(
+                db,
+                conversation.id,
+                [(product.id, 1)],
+                {},
+                confirmed=True,
+            )
+
+        assert db.query(QuoteDraft).count() == 0

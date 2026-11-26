@@ -15,9 +15,17 @@ def reset_application_database():
     from app import models  # noqa: F401
     from app.db import Base, engine
 
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE IF EXISTS product_search")
+            connection.exec_driver_sql("DROP TABLE IF EXISTS knowledge_search")
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     yield
+    if engine.dialect.name == "sqlite":
+        with engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE IF EXISTS product_search")
+            connection.exec_driver_sql("DROP TABLE IF EXISTS knowledge_search")
     Base.metadata.drop_all(bind=engine)
 
 

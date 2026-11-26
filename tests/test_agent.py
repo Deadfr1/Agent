@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.agent.orchestrator import run_turn
 from app.db import Base
 from app.models import Conversation, Product
+from app.search import ensure_search_indexes
 
 
 class FakeClient:
@@ -37,6 +38,7 @@ class FakeClient:
 def test_agent_search_loop_persists_masked_message():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
+    ensure_search_indexes(engine)
     with Session(engine) as db:
         conversation = Conversation(session_token="agent-test", status="open")
         db.add_all([

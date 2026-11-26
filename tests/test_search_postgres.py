@@ -1,14 +1,19 @@
+import os
+from uuid import uuid4
+
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.db import Base
 from app.models import KbChunk, Product
-from app.search import search_knowledge, search_products
+from app.search import ensure_search_indexes, search_knowledge, search_products
 
 
 def test_search_products_exact_sku_then_title():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
+    ensure_search_indexes(engine)
     with Session(engine) as db:
         db.add_all(
             [
@@ -28,15 +33,53 @@ def test_search_products_exact_sku_then_title():
 def test_search_knowledge_and_empty_query():
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
+    ensure_search_indexes(engine)
     with Session(engine) as db:
         db.add(
             KbChunk(
                 title="Delivery",
                 source_url="https://store.softline.ru/delivery",
                 text="Delivery is confirmed after payment.",
+                metadata_json={"kind": "knowledge"},
             )
         )
         db.commit()
         found = search_knowledge(db, "delivery", 5)
         assert found and found[0].source_url.endswith("/delivery")
         assert search_knowledge(db, "", 5) == []
+
+
+def test_postgres_russian_full_text_search_when_configured():
+    database_url = os.getenv("TEST_POSTGRES_URL")
+    if not database_url:
+        pytest.skip("TEST_POSTGRES_URL is not configured")
+
+    engine = create_engine(database_url)
+    try:
+        Base.metadata.create_all(engine)
+        ensure_search_indexes(engine)
+        marker = str(uuid4())
+        with Session(engine) as db:
+            weak_match = KbChunk(
+                title=f"Порядок {marker}",
+                source_url=f"https://store.softline.ru/delivery_info/{marker}",
+                text=f"Доставка заказа {marker}.",
+                metadata_json={"kind": "knowledge"},
+            )
+            strong_match = KbChunk(
+                title=f"Доставка {marker}",
+                source_url=f"https://store.softline.ru/delivery_info/{marker}/strong",
+                text=f"Доставка и доставка заказа {marker}.",
+                metadata_json={"kind": "knowledge"},
+            )
+            db.add_all([weak_match, strong_match])
+            db.flush()
+
+            results = search_knowledge(db, "доставка", limit=5)
+
+            assert [item.chunk_id for item in results[:2]] == [
+                strong_match.id,
+                weak_match.id,
+            ]
+    finally:
+        engine.dispose()

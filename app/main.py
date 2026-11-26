@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from app.db import engine, Base
+from app.search import ensure_search_indexes
 
 # Импортируем модели, чтобы они зарегистрировались в Base.metadata
 from app import models  # noqa: F401
@@ -13,7 +14,7 @@ from app import models  # noqa: F401
 async def lifespan(app: FastAPI):
     # Startup: создаём таблицы
     Base.metadata.create_all(bind=engine)
-    # TODO: загрузка базы знаний (Task 4)
+    ensure_search_indexes(engine)
     yield
     # Shutdown: можно закрыть пул соединений
     engine.dispose()
