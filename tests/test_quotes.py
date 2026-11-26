@@ -30,23 +30,12 @@ def test_quote_requires_confirmation_and_calculates_exact_totals():
             conversation.id,
             [(product.id, 2)],
             {"name": None},
-            confirmed=True,
         )
         assert quote.status == "draft"
         assert quote.subtotal == Decimal("200.20")
         assert quote.grand_total == Decimal("200.20")
         assert quote.items[0].line_total == Decimal("200.20")
         assert "requires manager input" in quote.preview_html
-
-        with pytest.raises(ValueError):
-            create_quote_draft(
-                db,
-                conversation.id,
-                [(product.id, 1)],
-                {},
-                confirmed=False,
-            )
-
 
 def test_quote_rejects_source_unavailable_product():
     engine = create_engine("sqlite:///:memory:")
@@ -68,7 +57,6 @@ def test_quote_rejects_source_unavailable_product():
                 conversation.id,
                 [(product.id, 1)],
                 {},
-                confirmed=True,
             )
 
         assert db.query(QuoteDraft).count() == 0

@@ -1,11 +1,15 @@
+from __future__ import annotations
+
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine, text
 from sqlalchemy.orm import Session
 
-from app.agent.evidence import KnowledgeEvidence, ProductEvidence
 from app.models import KbChunk, Product
+
+if TYPE_CHECKING:
+    from app.agent.evidence import KnowledgeEvidence, ProductEvidence
 
 
 MAX_SEARCH_RESULTS = 5
@@ -178,6 +182,8 @@ def _is_active(product: Product) -> bool:
 
 
 def _product_evidence(product: Product) -> ProductEvidence:
+    from app.agent.evidence import ProductEvidence
+
     attributes = product.attributes if isinstance(product.attributes, dict) else {}
     availability = attributes.get("available")
     return ProductEvidence(
@@ -345,6 +351,8 @@ def search_knowledge(
         chunk.id: chunk
         for chunk in session.query(KbChunk).filter(KbChunk.id.in_(chunk_ids)).all()
     }
+    from app.agent.evidence import KnowledgeEvidence
+
     results = []
     for chunk_id in chunk_ids:
         chunk = chunks.get(chunk_id)
@@ -365,21 +373,12 @@ def search_knowledge(
     return results
 
 
-def get_product(session: Session, product_id: int) -> dict:
+def get_product(session: Session, product_id: int) -> ProductEvidence:
     product = session.get(Product, product_id)
-    if product is None:
+    if product is None or not _is_active(product):
         raise LookupError("Unknown product")
-    return {
-        "id": product.id,
-        "sku": product.sku,
-        "title": product.title,
-        "vendor": product.vendor,
-        "price": str(product.price) if product.price is not None else None,
-        "currency": product.currency,
-        "source_url": product.source_url,
-        "attributes": product.attributes,
-    }
+    return _product_evidence(product)
 
 
-def compare_products(session: Session, product_ids: list[int]) -> list[dict]:
+def compare_products(session: Session, product_ids: list[int]) -> list[ProductEvidence]:
     return [get_product(session, product_id) for product_id in product_ids]

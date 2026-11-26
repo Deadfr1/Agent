@@ -11,7 +11,8 @@ from app.agent.orchestrator import run_turn
 from app.config import get_settings
 from app.db import get_db
 from app.llm import OpenRouterClient
-from app.models import Conversation, Message
+from app.models import Conversation, Message, QuoteDraft
+from app.quotes import quote_preview_text
 from app.schemas import ChatRequest
 
 router = APIRouter()
@@ -88,6 +89,7 @@ async def chat(
             "status": conversation.status,
             "citations": [],
             "quote_draft_id": None,
+            "quote_preview": None,
         }
 
     result = await run_turn(db, conversation.id, payload.text, client)
@@ -96,7 +98,8 @@ async def chat(
         "text": result.text,
         "status": result.status,
         "citations": result.citations,
-        "quote_draft_id": result.quote_draft_id,
+        "quote_draft_id": result.quote_draft_id if result.status == "open" else None,
+        "quote_preview": result.quote_preview,
     }
 
 
@@ -128,6 +131,68 @@ async def conversation_messages(
         }
         for message in messages
     ]
+
+
+@router.post("/api/conversations/{conversation_id}/quotes/{quote_id}/confirm")
+async def confirm_quote(
+    conversation_id: int,
+    quote_id: int,
+    db: Annotated[Session, Depends(get_db)],
+    session_token: Annotated[str | None, Cookie()] = None,
+):
+    conversation = db.query(Conversation).filter_by(
+        id=conversation_id,
+        session_token=session_token,
+    ).one_or_none()
+    if conversation is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    if conversation.status != "open":
+        raise HTTPException(status_code=409, detail="Conversation is not open")
+
+    state = conversation.state if isinstance(conversation.state, dict) else {}
+    if state.get("pending_quote_id") != quote_id:
+        raise HTTPException(status_code=409, detail="Quote is not awaiting confirmation")
+    quote = db.query(QuoteDraft).filter_by(
+        id=quote_id,
+        conversation_id=conversation.id,
+        status="draft",
+        reviewed_at=None,
+    ).one_or_none()
+    preview_id = state.get("quote_preview_message_id")
+    preview = db.query(Message).filter_by(
+        id=preview_id,
+        conversation_id=conversation.id,
+        role="agent",
+    ).one_or_none() if isinstance(preview_id, int) else None
+    if quote is None or preview is None or preview.text != quote_preview_text(quote):
+        raise HTTPException(status_code=409, detail="Quote preview must be presented first")
+
+    confirmation = "Подтверждаю подготовку черновика коммерческого предложения."
+    db.add(
+        Message(
+            conversation_id=conversation.id,
+            role="customer",
+            text=confirmation,
+            masked_text=confirmation,
+        )
+    )
+    db.add(
+        Message(
+            conversation_id=conversation.id,
+            role="agent",
+            text="Черновик передан менеджеру на проверку.",
+            masked_text="Черновик передан менеджеру на проверку.",
+        )
+    )
+    conversation.status = "manager_review"
+    conversation.state = {
+        **state,
+        "pending_quote_id": None,
+        "quote_preview_message_id": None,
+        "confirmed_quote_id": quote.id,
+    }
+    db.commit()
+    return {"status": conversation.status, "quote_draft_id": quote.id}
 
 
 def require_manager(

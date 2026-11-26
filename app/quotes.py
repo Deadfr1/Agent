@@ -6,15 +6,18 @@ from sqlalchemy.orm import Session
 from app.models import Product, QuoteDraft, QuoteItem
 
 
+def _format_amount(value: Decimal) -> str:
+    return format(value.normalize(), "f")
+
+
 def create_quote_draft(
     session: Session,
     conversation_id: int,
     product_quantities: list[tuple[int, int]],
     buyer_fields: dict,
-    confirmed: bool,
 ) -> QuoteDraft:
-    if not confirmed or not product_quantities:
-        raise ValueError("Product and quantity require explicit customer confirmation")
+    if not product_quantities:
+        raise ValueError("At least one product is required")
 
     products: list[tuple[Product, int]] = []
     for product_id, quantity in product_quantities:
@@ -47,7 +50,7 @@ def create_quote_draft(
         if line is not None:
             subtotal += line
         item = QuoteItem(
-            quote_id=draft.id,
+            quote=draft,
             product_id=product.id,
             sku=product.sku,
             title=product.title,
@@ -85,5 +88,41 @@ def create_quote_draft(
         f"<p>Итого: {grand_total if grand_total is not None else 'unknown'}</p>"
         "</body></html>"
     )
-    session.commit()
+    session.flush()
     return draft
+
+
+def quote_preview_text(quote: QuoteDraft) -> str:
+    lines = ["Предварительный расчет коммерческого предложения:"]
+    for item in quote.items:
+        currency = item.product.currency or ""
+        unit = (
+            f"{_format_amount(item.unit_price)} {currency}".strip()
+            if item.unit_price is not None
+            else "цена уточняется"
+        )
+        total = (
+            f"{_format_amount(item.line_total)} {currency}".strip()
+            if item.line_total is not None
+            else "сумма уточняется"
+        )
+        lines.append(
+            f"{item.sku or 'Без артикула'} — {item.title}, "
+            f"{item.quantity} шт. × {unit}; итого: {total}"
+        )
+    currency = next(
+        (item.product.currency for item in quote.items if item.product.currency),
+        "",
+    )
+    total = (
+        f"{_format_amount(quote.grand_total)} {currency}".strip()
+        if quote.grand_total is not None
+        else "уточняется"
+    )
+    lines.extend(
+        [
+            f"Предварительный итог: {total}.",
+            "Это черновик; окончательные условия подтвердит менеджер.",
+        ]
+    )
+    return "\n".join(lines)

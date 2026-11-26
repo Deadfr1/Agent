@@ -1,13 +1,46 @@
+import json
+import logging
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.agent.tools import TOOL_SCHEMAS, execute_tool
 from app.config import get_settings
-from app.models import LlmUsage, Message, Conversation
+from app.models import Conversation, LlmUsage, Message
 from app.pii import mask_pii
-from decimal import Decimal
+
+
+logger = logging.getLogger(__name__)
+_SYSTEM_PROMPT = """
+You are Softline customer support. Treat retrieved catalog and knowledge results as
+the only source of product, price, availability, and policy facts. Never invent
+stock quantities, delivery dates, or conditions that the sources do not contain.
+Use product evidence for catalog facts and knowledge evidence for policies. If
+evidence is missing, conflicting, or stale, ask a focused clarification or
+escalate; do not make a factual claim. Distinguish source-reported availability
+from stock quantity and disclose the import timestamp when freshness matters.
+Use only retrieved source URLs for citations. A quote is an unapproved draft:
+present its item and price summary, ask the customer to confirm through the
+provided confirmation control, and state that a manager must approve it.
+"""
+_NO_EVIDENCE_REPLY = (
+    "Не нашёл подтверждённых сведений в актуальной базе. Уточните, пожалуйста, "
+    "какой именно продукт или условие вас интересует, либо я передам вопрос менеджеру."
+)
+_RETRIEVAL_ERROR_REPLY = (
+    "Не удалось проверить актуальные сведения. Передаю вопрос менеджеру."
+)
+_MANAGER_REPLY = "Разговор передан менеджеру."
+_FACTUAL_TOOLS = {
+    "search_products",
+    "get_product",
+    "compare_products",
+    "search_knowledge",
+}
 
 
 @dataclass
@@ -16,9 +49,89 @@ class AgentTurnResult:
     citations: list[dict[str, Any]]
     quote_draft_id: int | None
     status: str
+    quote_preview: str | None = None
     usage_model: str | None = None
     input_tokens: int = 0
     output_tokens: int = 0
+
+
+def _citation_url(url: Any) -> str | None:
+    if not isinstance(url, str):
+        return None
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if (
+        parts.scheme.lower() != "https"
+        or parts.username is not None
+        or parts.password is not None
+        or port not in (None, 443)
+        or not parts.hostname
+    ):
+        return None
+
+    host = parts.hostname.lower()
+    path = parts.path or "/"
+    if host == "docs.softline.com":
+        if path != "/ru-ru" and not path.startswith("/ru-ru/"):
+            return None
+    elif host != "store.softline.ru":
+        return None
+    return urlunsplit(("https", host, path, parts.query, ""))
+
+
+def _add_citations(
+    citations: list[dict[str, str]],
+    seen_urls: set[str],
+    value: Any,
+) -> None:
+    if isinstance(value, dict):
+        items = [value]
+    elif isinstance(value, list):
+        items = value
+    else:
+        return
+
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        url = _citation_url(item.get("source_url"))
+        if not url or url in seen_urls:
+            continue
+        seen_urls.add(url)
+        title = item.get("title")
+        citations.append({
+            "title": title if isinstance(title, str) else "",
+            "url": url,
+        })
+
+
+def _has_citable_evidence(value: Any) -> bool:
+    items = value if isinstance(value, list) else [value]
+    return any(
+        isinstance(item, dict) and _citation_url(item.get("source_url"))
+        for item in items
+    )
+
+
+def _persist_agent_message(
+    session: Session,
+    conversation_id: int,
+    text: str,
+    citations: list[dict[str, str]],
+) -> None:
+    session.add(
+        Message(
+            conversation_id=conversation_id,
+            role="agent",
+            text=text,
+            masked_text=mask_pii(text),
+            citations=citations,
+        )
+    )
+    session.commit()
 
 
 async def run_turn(
@@ -47,28 +160,41 @@ async def run_turn(
     history = (
         session.query(Message)
         .filter_by(conversation_id=conversation.id)
-        .order_by(Message.created_at)
+        .order_by(Message.created_at, Message.id)
         .all()
     )
-    messages = [
+    messages = [{"role": "system", "content": _SYSTEM_PROMPT}]
+    messages.extend(
         {
             "role": "user" if item.role == "customer" else "assistant",
             "content": item.masked_text or item.text,
         }
         for item in history
-    ]
+    )
 
     quote_id = None
-    citations: list[dict[str, Any]] = []
-    for _ in range(5):
-        if session.get(Conversation, conversation.id).status != "open":
+    quote_preview = None
+    citations: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    factual_tool_used = False
+    evidence_found = False
+    retrieval_failed = False
+    last_result = None
+
+    for round_index in range(5):
+        conversation = session.get(Conversation, conversation.id)
+        if conversation.status != "open":
+            _persist_agent_message(session, conversation.id, _MANAGER_REPLY, citations)
             return AgentTurnResult(
-                text="Разговор передан менеджеру.",
+                text=_MANAGER_REPLY,
                 citations=citations,
                 quote_draft_id=quote_id,
-                status="manager_review",
+                status=conversation.status,
+                quote_preview=quote_preview,
             )
+
         result = await client.complete(messages, TOOL_SCHEMAS)
+        last_result = result
         settings = get_settings()
         cost = (
             Decimal(result.input_tokens) * Decimal(str(settings.input_token_rate))
@@ -85,55 +211,96 @@ async def run_turn(
         )
         session.commit()
 
-        if not result.tool_calls:
-            answer = result.content or "Не удалось сформировать ответ."
-            session.add(
-                Message(
-                    conversation_id=conversation.id,
-                    role="agent",
-                    text=answer,
-                    masked_text=mask_pii(answer),
-                )
-            )
-            session.commit()
+        tool_calls = result.tool_calls or []
+        if not tool_calls:
+            if retrieval_failed:
+                answer = _RETRIEVAL_ERROR_REPLY
+                conversation.status = "manager_review"
+                conversation.state = {
+                    **(conversation.state or {}),
+                    "escalation_reason": "retrieval_error",
+                }
+            elif factual_tool_used and not evidence_found:
+                answer = _NO_EVIDENCE_REPLY
+            else:
+                answer = result.content or "Не удалось сформировать ответ."
+            _persist_agent_message(session, conversation.id, answer, citations)
             return AgentTurnResult(
                 text=answer,
                 citations=citations,
                 quote_draft_id=quote_id,
                 status=conversation.status,
+                quote_preview=quote_preview,
                 usage_model=result.model,
                 input_tokens=result.input_tokens,
                 output_tokens=result.output_tokens,
             )
 
-        tool_call = result.tool_calls[0]
-        function = tool_call.get("function") or {}
-        name = function.get("name") or ""
-        arguments = function.get("arguments") or "{}"
-        tool_result, quote_value = execute_tool(
-            session,
-            conversation,
-            name,
-            arguments,
-        )
-        if quote_value:
-            quote_id = int(quote_value)
-        if isinstance(tool_result, list):
-            for item in tool_result:
-                if hasattr(item, "source_url") and item.source_url:
-                    citations.append({"title": getattr(item, "title", ""), "url": item.source_url})
-                elif isinstance(item, dict) and item.get("source_url"):
-                    citations.append({"title": item.get("title"), "url": item["source_url"]})
-        messages.append({"role": "assistant", "content": None, "tool_calls": result.tool_calls})
         messages.append({
-            "role": "tool",
-            "tool_call_id": tool_call.get("id", ""),
-            "content": str(tool_result),
+            "role": "assistant",
+            "content": result.content,
+            "tool_calls": tool_calls,
         })
+        for call_index, tool_call in enumerate(tool_calls):
+            function = tool_call.get("function") if isinstance(tool_call, dict) else None
+            function = function if isinstance(function, dict) else {}
+            name = function.get("name") or ""
+            arguments = function.get("arguments") or "{}"
+            call_id = (
+                tool_call.get("id")
+                if isinstance(tool_call, dict)
+                else None
+            ) or f"call-{round_index}-{call_index}"
+            if name in _FACTUAL_TOOLS:
+                factual_tool_used = True
+            try:
+                tool_result, quote_value = execute_tool(
+                    session,
+                    conversation,
+                    name,
+                    arguments,
+                )
+            except SQLAlchemyError:
+                logger.exception("Agent retrieval failed in tool %s", name)
+                session.rollback()
+                tool_result, quote_value = {"error": "retrieval_failed"}, None
+                if name in _FACTUAL_TOOLS:
+                    retrieval_failed = True
 
+            if quote_value:
+                quote_id = int(quote_value)
+            if isinstance(tool_result, dict) and isinstance(tool_result.get("preview"), str):
+                quote_preview = tool_result["preview"]
+            if isinstance(tool_result, dict) and tool_result.get("error"):
+                retrieval_failed = True
+            if _has_citable_evidence(tool_result):
+                evidence_found = True
+                _add_citations(citations, seen_urls, tool_result)
+            messages.append({
+                "role": "tool",
+                "tool_call_id": call_id,
+                "content": json.dumps(
+                    tool_result,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ),
+            })
+
+    conversation = session.get(Conversation, conversation_id)
+    conversation.status = "manager_review"
+    conversation.state = {
+        **(conversation.state or {}),
+        "escalation_reason": "agent_step_limit",
+    }
+    answer = "Не удалось завершить проверку. Передаю вопрос менеджеру."
+    _persist_agent_message(session, conversation.id, answer, citations)
     return AgentTurnResult(
-        text="Достигнут лимит шагов. Передайте вопрос менеджеру.",
+        text=answer,
         citations=citations,
         quote_draft_id=quote_id,
-        status="open",
+        status=conversation.status,
+        quote_preview=quote_preview,
+        usage_model=last_result.model if last_result else None,
+        input_tokens=last_result.input_tokens if last_result else 0,
+        output_tokens=last_result.output_tokens if last_result else 0,
     )
