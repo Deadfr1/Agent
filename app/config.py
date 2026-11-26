@@ -8,9 +8,16 @@ load_dotenv()
 
 @dataclass(frozen=True)
 class Settings:
+    app_env: str
+    auth_mode: str
     database_url: str
     secret_key: str
-    manager_password: str
+    oidc_issuer: str
+    oidc_client_id: str
+    oidc_client_secret: str
+    oidc_redirect_url: str
+    oidc_signing_secret: str
+    pilot_manager_emails: tuple[str, ...]
     openrouter_api_key: str
     openrouter_model: str
     openrouter_timeout: float
@@ -30,9 +37,20 @@ def get_settings() -> Settings:
         if url.strip()
     )
     return Settings(
+        app_env=os.getenv("APP_ENV", "development").strip().lower(),
+        auth_mode=os.getenv("AUTH_MODE", "disabled").strip().lower(),
         database_url=os.getenv("DATABASE_URL", "sqlite:///./support_agent.db"),
         secret_key=os.getenv("SECRET_KEY", "change-me"),
-        manager_password=os.getenv("MANAGER_PASSWORD", "demo"),
+        oidc_issuer=os.getenv("OIDC_ISSUER", "").strip(),
+        oidc_client_id=os.getenv("OIDC_CLIENT_ID", "").strip(),
+        oidc_client_secret=os.getenv("OIDC_CLIENT_SECRET", ""),
+        oidc_redirect_url=os.getenv("OIDC_REDIRECT_URL", "").strip(),
+        oidc_signing_secret=os.getenv("OIDC_SIGNING_SECRET", ""),
+        pilot_manager_emails=tuple(
+            email.strip().lower()
+            for email in os.getenv("PILOT_MANAGER_EMAILS", "").split(",")
+            if email.strip()
+        ),
         openrouter_api_key=os.getenv("OPENROUTER_API_KEY", ""),
         openrouter_model=os.getenv("OPENROUTER_MODEL", ""),
         openrouter_timeout=float(os.getenv("OPENROUTER_TIMEOUT", "30")),

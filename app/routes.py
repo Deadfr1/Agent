@@ -1,12 +1,12 @@
 import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from sqlalchemy.orm import Session
 
+from app.auth import is_manager_authenticated, require_manager
 from app.agent.orchestrator import run_turn
 from app.config import get_settings
 from app.db import get_db
@@ -17,7 +17,6 @@ from app.schemas import ChatRequest
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
-security = HTTPBasic()
 
 
 @router.get("/chat", response_class=HTMLResponse)
@@ -27,6 +26,8 @@ async def chat_page(request: Request):
 
 @router.get("/manager", response_class=HTMLResponse)
 async def manager_page(request: Request):
+    if not is_manager_authenticated(request):
+        return RedirectResponse("/auth/login", status_code=303)
     return templates.TemplateResponse(request, "manager.html")
 
 
@@ -195,25 +196,11 @@ async def confirm_quote(
     return {"status": conversation.status, "quote_draft_id": quote.id}
 
 
-def require_manager(
-    credentials: Annotated[HTTPBasicCredentials, Depends(security)],
-):
-    if not secrets.compare_digest(
-        credentials.password,
-        get_settings().manager_password,
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid manager password",
-            headers={"WWW-Authenticate": "Basic"},
-        )
-    return credentials.username
-
 
 @router.get("/api/manager/conversations")
 async def manager_conversations(
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[str, Depends(require_manager)],
+    _: Annotated[None, Depends(require_manager)],
 ):
     conversations = (
         db.query(Conversation)
@@ -235,7 +222,7 @@ async def manager_conversations(
 async def manager_conversation(
     conversation_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[str, Depends(require_manager)],
+    _: Annotated[None, Depends(require_manager)],
 ):
     conversation = db.get(Conversation, conversation_id)
     if conversation is None:
@@ -265,7 +252,7 @@ async def manager_conversation(
 async def manager_takeover(
     conversation_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[str, Depends(require_manager)],
+    _: Annotated[None, Depends(require_manager)],
 ):
     conversation = db.get(Conversation, conversation_id)
     if conversation is None:
@@ -280,7 +267,7 @@ async def manager_reply(
     conversation_id: int,
     payload: ChatRequest,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[str, Depends(require_manager)],
+    _: Annotated[None, Depends(require_manager)],
 ):
     conversation = db.get(Conversation, conversation_id)
     if conversation is None:
@@ -301,7 +288,7 @@ async def manager_reply(
 async def manager_close(
     conversation_id: int,
     db: Annotated[Session, Depends(get_db)],
-    _: Annotated[str, Depends(require_manager)],
+    _: Annotated[None, Depends(require_manager)],
 ):
     conversation = db.get(Conversation, conversation_id)
     if conversation is None:

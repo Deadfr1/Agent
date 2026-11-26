@@ -1,44 +1,57 @@
-import os
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
-from app.db import engine, Base
+
+from starlette.middleware.sessions import SessionMiddleware
+
+from app.auth import router as auth_router, validate_auth_settings
+from app.config import get_settings
+from app.db import Base, engine
 from app.search import ensure_search_indexes
 
 # Импортируем модели, чтобы они зарегистрировались в Base.metadata
 from app import models  # noqa: F401
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup: создаём таблицы
-    Base.metadata.create_all(bind=engine)
-    ensure_search_indexes(engine)
-    yield
-    # Shutdown: можно закрыть пул соединений
-    engine.dispose()
+def create_app() -> FastAPI:
+    settings = get_settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        validate_auth_settings(settings)
+        Base.metadata.create_all(bind=engine)
+        ensure_search_indexes(engine)
+        yield
+        engine.dispose()
+
+    application = FastAPI(title="Support Agent", lifespan=lifespan)
+    session_secret = (
+        settings.oidc_signing_secret
+        if settings.auth_mode == "oidc" and settings.oidc_signing_secret
+        else settings.secret_key
+    )
+    application.add_middleware(
+        SessionMiddleware,
+        secret_key=session_secret,
+        same_site="lax",
+        https_only=settings.app_env != "development",
+    )
+    application.mount("/static", StaticFiles(directory="app/static"), name="static")
+    application.include_router(auth_router)
+
+    from app.routes import router as chat_router
+
+    application.include_router(chat_router)
+
+    @application.get("/health")
+    async def health():
+        return {"status": "ok"}
+
+    return application
 
 
-app = FastAPI(title="Support Agent", lifespan=lifespan)
-
-# Статические файлы
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
-
-# Шаблоны
-templates = Jinja2Templates(directory="app/templates")
-from app.routes import router as chat_router
-app.include_router(chat_router)
-
-
-@app.get("/health")
-async def health():
-    return {"status": "ok"}
-
-
-# Подключение роутеров будет в Task 8/9
-# from app.routes import router as chat_router
-# app.include_router(chat_router)
+app = create_app()
 
 
 if __name__ == "__main__":

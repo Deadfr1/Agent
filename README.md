@@ -12,11 +12,33 @@ python -m uvicorn app.main:app --reload
 ```
 
 Open `http://localhost:8000/chat`. The manager workspace is at
-`http://localhost:8000/manager`; API endpoints use HTTP Basic authentication
-with the password from `MANAGER_PASSWORD` (default: `demo`).
+`http://localhost:8000/manager`. The default passwordless mode is for local
+development only. Do not expose it publicly.
 
 SQLite is the default local database. For PostgreSQL set `DATABASE_URL`, for
 example `postgresql+psycopg2://app:app@localhost:5432/support_agent`.
+
+## Manager access
+
+Local development uses `APP_ENV=development` and `AUTH_MODE=disabled`. Disabled
+authentication is rejected in every other environment. For a private pilot,
+configure `APP_ENV=production`, `AUTH_MODE=oidc`, and all of the following
+values:
+
+```text
+OIDC_ISSUER=https://your-identity-provider.example
+OIDC_CLIENT_ID=your-client-id
+OIDC_CLIENT_SECRET=your-client-secret
+OIDC_REDIRECT_URL=https://your-app.example/auth/callback
+OIDC_SIGNING_SECRET=<random secret of at least 32 characters>
+PILOT_MANAGER_EMAILS=manager1@example.com,manager2@example.com
+```
+
+Register the exact redirect URL with the identity provider and set
+`PILOT_MANAGER_EMAILS` to the approved manager accounts. The OIDC integration
+is provider-agnostic; the pilot is not ready for deployment until a provider
+and callback URL have been configured and verified. Keep secrets in the host's
+secret store, not in source control.
 
 ## Data imports
 
