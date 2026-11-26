@@ -26,6 +26,8 @@ app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 # Шаблоны
 templates = Jinja2Templates(directory="app/templates")
+from app.routes import router as chat_router
+app.include_router(chat_router)
 
 
 @app.get("/health")

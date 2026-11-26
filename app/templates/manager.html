@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manager workspace</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="manager-shell">
+    <aside id="queue"></aside>
+    <section>
+      <h1>Разговоры</h1>
+      <div id="transcript"></div>
+      <button id="takeover">Взять разговор</button>
+      <form id="reply-form">
+        <input name="text" maxlength="4000" required>
+        <button type="submit">Ответить</button>
+      </form>
+      <button id="close">Закрыть</button>
+    </section>
+  </main>
+  <script src="/static/manager.js"></script>
+</body>
+</html>
