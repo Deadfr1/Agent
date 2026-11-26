@@ -28,6 +28,11 @@ outside the repository and image. For SQLite, mount persistent storage at
 For a pilot, prefer a managed PostgreSQL database and set its URL through the
 runtime secret configuration.
 
+The image defaults to `APP_ENV=production` and `AUTH_MODE=oidc`. Supply the
+complete OIDC configuration and manager allowlist at runtime; the app must fail
+startup if those settings are missing. Do not override these defaults to
+disable authentication in a deployed container.
+
 Do not publish the app container directly to the internet. Place the TLS
 reverse proxy in front of it and restrict access to the proxy/network boundary.
 

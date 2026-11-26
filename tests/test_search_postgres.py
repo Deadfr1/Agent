@@ -17,9 +17,26 @@ def test_search_products_exact_sku_then_title():
     with Session(engine) as db:
         db.add_all(
             [
-                Product(source_key="1", sku="SKU-001", title="Microsoft 365 Business", vendor="Microsoft"),
-                Product(source_key="2", sku="SKU-002", title="Microsoft 365 Copilot", vendor="Microsoft"),
-                Product(source_key="3", sku="SKU-003", title="Adobe Acrobat"),
+                Product(
+                    source_key="1",
+                    sku="SKU-001",
+                    title="Microsoft 365 Business",
+                    vendor="Microsoft",
+                    attributes={"catalog_source": "softline_yml", "catalog_active": True},
+                ),
+                Product(
+                    source_key="2",
+                    sku="SKU-002",
+                    title="Microsoft 365 Copilot",
+                    vendor="Microsoft",
+                    attributes={"catalog_source": "softline_yml", "catalog_active": True},
+                ),
+                Product(
+                    source_key="3",
+                    sku="SKU-003",
+                    title="Adobe Acrobat",
+                    attributes={"catalog_source": "softline_yml", "catalog_active": True},
+                ),
             ]
         )
         db.commit()

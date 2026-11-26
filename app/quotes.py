@@ -4,6 +4,7 @@ from html import escape
 from sqlalchemy.orm import Session
 
 from app.models import Product, QuoteDraft, QuoteItem
+from app.search import is_active_product
 
 
 def _format_amount(value: Decimal) -> str:
@@ -24,7 +25,7 @@ def create_quote_draft(
         if quantity < 1:
             raise ValueError("Quantity must be positive")
         product = session.get(Product, product_id)
-        if product is None:
+        if product is None or not is_active_product(product):
             raise LookupError("Unknown product")
         attributes = product.attributes if isinstance(product.attributes, dict) else {}
         if (

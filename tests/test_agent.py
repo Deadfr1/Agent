@@ -51,6 +51,7 @@ def test_agent_search_loop_persists_masked_message():
                 title="Microsoft 365",
                 vendor="Microsoft",
                 source_url="https://store.softline.ru/catalog/microsoft-365",
+                attributes={"catalog_source": "softline_yml", "catalog_active": True},
             ),
         ])
         db.commit()
@@ -116,12 +117,14 @@ def test_agent_processes_every_tool_call_and_persists_deduplicated_citations():
                     sku="MS365",
                     title="Microsoft 365",
                     source_url=source_url,
+                    attributes={"catalog_source": "softline_yml", "catalog_active": True},
                 ),
                 Product(
                     source_key="unsafe-source",
                     sku="MS365-UNSAFE",
                     title="Microsoft 365 extra",
                     source_url="https://evil.example/product",
+                    attributes={"catalog_source": "softline_yml", "catalog_active": True},
                 ),
                 KbChunk(
                     title="Условия: доставка",
@@ -210,6 +213,150 @@ def test_agent_replaces_unsupported_factual_answer_with_safe_clarification():
         assert result.citations == []
 
 
+def test_agent_requires_factual_retrieval_before_accepting_an_answer():
+    class NoToolClient:
+        async def complete(self, messages, tools):
+            return type("Result", (), {
+                "content": "Доставка будет завтра.",
+                "tool_calls": [],
+                "model": "fake/model",
+                "input_tokens": 5,
+                "output_tokens": 3,
+            })()
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        conversation = Conversation(session_token="no-tool-answer", status="open")
+        db.add(conversation)
+        db.commit()
+
+        result = asyncio.run(
+            run_turn(db, conversation.id, "Когда доставка?", NoToolClient())
+        )
+
+        assert result.text == (
+            "Не нашёл подтверждённых сведений в актуальной базе. Уточните, "
+            "пожалуйста, какой именно продукт или условие вас интересует, "
+            "либо я передам вопрос менеджеру."
+        )
+        assert result.citations == []
+
+
+def test_agent_rejects_answer_when_any_factual_search_has_no_evidence():
+    class ProductAndEmptyKnowledgeClient:
+        def __init__(self):
+            self.calls = 0
+
+        async def complete(self, messages, tools):
+            self.calls += 1
+            if self.calls == 1:
+                return type("Result", (), {
+                    "content": None,
+                    "tool_calls": [
+                        {"id": "product", "function": {
+                            "name": "search_products",
+                            "arguments": '{"query":"Microsoft","filters":{},"limit":5}',
+                        }},
+                        {"id": "knowledge", "function": {
+                            "name": "search_knowledge",
+                            "arguments": '{"query":"доставка","limit":5}',
+                        }},
+                    ],
+                    "model": "fake/model",
+                    "input_tokens": 10,
+                    "output_tokens": 4,
+                })()
+            return type("Result", (), {
+                "content": "Microsoft 365 доступен, доставка будет завтра.",
+                "tool_calls": [],
+                "model": "fake/model",
+                "input_tokens": 5,
+                "output_tokens": 3,
+            })()
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    ensure_search_indexes(engine)
+    with Session(engine) as db:
+        conversation = Conversation(session_token="partial-evidence", status="open")
+        db.add_all([
+            conversation,
+            Product(
+                source_key="partial-evidence-product",
+                sku="MS365",
+                title="Microsoft 365",
+                source_url="https://store.softline.ru/catalog/microsoft-365",
+                attributes={"catalog_source": "softline_yml", "catalog_active": True},
+            ),
+        ])
+        db.commit()
+
+        result = asyncio.run(
+            run_turn(
+                db,
+                conversation.id,
+                "Нужен Microsoft 365 и информация о доставке",
+                ProductAndEmptyKnowledgeClient(),
+            )
+        )
+
+        assert "завтра" not in result.text.lower()
+        assert result.citations == []
+
+
+def test_agent_uses_safe_acknowledgment_after_quote_draft():
+    class QuoteOnlyClient:
+        def __init__(self):
+            self.calls = 0
+
+        async def complete(self, messages, tools):
+            self.calls += 1
+            if self.calls == 1:
+                return type("Result", (), {
+                    "content": None,
+                    "tool_calls": [{"id": "quote", "function": {
+                        "name": "create_quote_draft",
+                        "arguments": '{"items":[{"product_id":1,"quantity":1}],"buyer_fields":{}}',
+                    }}],
+                    "model": "fake/model",
+                    "input_tokens": 10,
+                    "output_tokens": 4,
+                })()
+            return type("Result", (), {
+                "content": "Доставка будет завтра.",
+                "tool_calls": [],
+                "model": "fake/model",
+                "input_tokens": 5,
+                "output_tokens": 3,
+            })()
+
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        conversation = Conversation(session_token="quote-ack", status="open")
+        db.add_all([
+            conversation,
+            Product(
+                source_key="quote-ack-product",
+                sku="SKU-1",
+                title="License",
+                attributes={"catalog_source": "softline_yml", "catalog_active": True},
+            ),
+        ])
+        db.commit()
+
+        result = asyncio.run(
+            run_turn(db, conversation.id, "Подготовьте черновик", QuoteOnlyClient())
+        )
+
+        assert result.text == (
+            "Черновик подготовлен и ожидает подтверждения; окончательные "
+            "условия проверит менеджер."
+        )
+        assert "License" in result.quote_preview
+
+
 def test_agent_reports_retrieval_errors_without_unsupported_claims(monkeypatch):
     from sqlalchemy.exc import SQLAlchemyError
 
@@ -267,6 +414,7 @@ def test_model_confirmation_flag_only_creates_a_pending_quote_preview():
             source_key="quote-tool-product",
             sku="SKU-1",
             title="Support license",
+            attributes={"catalog_source": "softline_yml", "catalog_active": True},
         )
         db.add_all([conversation, product])
         db.commit()
@@ -314,7 +462,11 @@ def test_product_tools_return_typed_fields_and_hide_inactive_catalog_rows():
             title="Active license",
             category="Software",
             source_url="https://store.softline.ru/catalog/active",
-            attributes={"catalog_source": "softline_yml", "available": False},
+            attributes={
+                "catalog_source": "softline_yml",
+                "catalog_active": True,
+                "available": False,
+            },
         )
         inactive = Product(
             source_key="inactive-product",

@@ -173,11 +173,11 @@ def _product_filters(filters: dict[str, Any]) -> tuple[list[str], dict[str, Any]
     return clauses, params
 
 
-def _is_active(product: Product) -> bool:
+def is_active_product(product: Product) -> bool:
     attributes = product.attributes if isinstance(product.attributes, dict) else {}
-    return not (
+    return (
         attributes.get("catalog_source") == "softline_yml"
-        and attributes.get("catalog_active") is False
+        and attributes.get("catalog_active") is True
     )
 
 
@@ -225,7 +225,7 @@ def search_products(
 
     exact_products = [
         product for product in exact_query.order_by(Product.id).all()
-        if _is_active(product)
+        if is_active_product(product)
     ][:limit]
     exact_ids = [product.id for product in exact_products]
     remaining = limit - len(exact_products)
@@ -240,20 +240,16 @@ def search_products(
         dialect = session.get_bind().dialect.name
         if dialect == "sqlite":
             active_filter = """
-                NOT (
-                    coalesce(json_extract(p.attributes, '$.catalog_source'), '') = 'softline_yml'
-                    AND coalesce(json_extract(p.attributes, '$.catalog_active'), 1) = 0
-                )
+                coalesce(json_extract(p.attributes, '$.catalog_source'), '') = 'softline_yml'
+                AND coalesce(json_extract(p.attributes, '$.catalog_active'), 0) = 1
             """
             rank = "bm25(product_search)"
             rank_direction = "ASC"
             match = "product_search MATCH :query"
         else:
             active_filter = """
-                NOT (
-                    coalesce(p.attributes ->> 'catalog_source', '') = 'softline_yml'
-                    AND coalesce(p.attributes ->> 'catalog_active', 'true') = 'false'
-                )
+                coalesce(p.attributes ->> 'catalog_source', '') = 'softline_yml'
+                AND coalesce(p.attributes ->> 'catalog_active', 'false') = 'true'
             """
             vector = """to_tsvector(
                 'russian',
@@ -375,7 +371,7 @@ def search_knowledge(
 
 def get_product(session: Session, product_id: int) -> ProductEvidence:
     product = session.get(Product, product_id)
-    if product is None or not _is_active(product):
+    if product is None or not is_active_product(product):
         raise LookupError("Unknown product")
     return _product_evidence(product)
 

@@ -21,6 +21,7 @@ def test_quote_requires_confirmation_and_calculates_exact_totals():
             title="Товар",
             price=Decimal("100.10"),
             currency="RUB",
+            attributes={"catalog_source": "softline_yml", "catalog_active": True},
         )
         db.add_all([conversation, product])
         db.commit()
@@ -46,12 +47,44 @@ def test_quote_rejects_source_unavailable_product():
             source_key="unavailable",
             sku="SKU-UNAVAILABLE",
             title="Unavailable product",
-            attributes={"catalog_source": "softline_yml", "available": False},
+            attributes={
+                "catalog_source": "softline_yml",
+                "catalog_active": True,
+                "available": False,
+            },
         )
         db.add_all([conversation, product])
         db.commit()
 
         with pytest.raises(ValueError, match="unavailable"):
+            create_quote_draft(
+                db,
+                conversation.id,
+                [(product.id, 1)],
+                {},
+            )
+
+        assert db.query(QuoteDraft).count() == 0
+
+
+def test_quote_rejects_inactive_catalog_product():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    with Session(engine) as db:
+        conversation = Conversation(session_token="inactive-quote", status="open")
+        product = Product(
+            source_key="inactive",
+            sku="SKU-INACTIVE",
+            title="Inactive product",
+            attributes={
+                "catalog_source": "softline_yml",
+                "catalog_active": False,
+            },
+        )
+        db.add_all([conversation, product])
+        db.commit()
+
+        with pytest.raises(LookupError, match="Unknown product"):
             create_quote_draft(
                 db,
                 conversation.id,

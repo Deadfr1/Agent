@@ -52,6 +52,10 @@ def _add_evidence(db, evidence):
                 price=Decimal(item["price"]),
                 currency=item["currency"],
                 source_url=item["source_url"],
+                attributes={
+                    "catalog_source": "softline_yml",
+                    "catalog_active": True,
+                },
             )
             db.add(product)
             products.append(product)
@@ -239,6 +243,10 @@ def test_each_model_call_records_usage_cost_and_latency(monkeypatch):
             sku="EVAL-TELEMETRY",
             title="Synthetic telemetry product",
             source_url="https://store.softline.ru/eval/telemetry",
+            attributes={
+                "catalog_source": "softline_yml",
+                "catalog_active": True,
+            },
         )
         db.add_all([conversation, product])
         db.commit()

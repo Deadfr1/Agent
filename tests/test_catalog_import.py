@@ -110,6 +110,23 @@ def test_malformed_feed_preserves_last_good_catalog(tmp_path):
         assert product.attributes["catalog_active"] is True
 
 
+def test_truncated_gzip_preserves_last_good_catalog(tmp_path):
+    valid_feed = tmp_path / "valid.yml.gz"
+    _write_feed(valid_feed, _offer("A-1", "100.50"))
+    truncated_feed = tmp_path / "truncated.yml.gz"
+    truncated_feed.write_bytes(valid_feed.read_bytes()[:-8])
+
+    with SessionLocal() as db:
+        import_catalog(db, str(valid_feed))
+
+        with pytest.raises(ValueError, match="Malformed catalog feed"):
+            import_catalog(db, str(truncated_feed))
+
+        product = db.query(Product).filter_by(source_key="A-1").one()
+        assert product.price == Decimal("100.50")
+        assert product.attributes["catalog_active"] is True
+
+
 def test_example_import_masks_and_preserves_category(tmp_path):
     examples = tmp_path / "dialogues"
     examples.mkdir()

@@ -33,6 +33,10 @@ _NO_EVIDENCE_REPLY = (
     "Не нашёл подтверждённых сведений в актуальной базе. Уточните, пожалуйста, "
     "какой именно продукт или условие вас интересует, либо я передам вопрос менеджеру."
 )
+_QUOTE_DRAFT_REPLY = (
+    "Черновик подготовлен и ожидает подтверждения; окончательные условия "
+    "проверит менеджер."
+)
 _RETRIEVAL_ERROR_REPLY = (
     "Не удалось проверить актуальные сведения. Передаю вопрос менеджеру."
 )
@@ -180,6 +184,7 @@ async def run_turn(
     seen_urls: set[str] = set()
     factual_tool_used = False
     evidence_found = False
+    factual_evidence_missing = False
     retrieval_failed = False
     last_result = None
 
@@ -260,8 +265,15 @@ async def run_turn(
                     **(conversation.state or {}),
                     "escalation_reason": "retrieval_error",
                 }
-            elif factual_tool_used and not evidence_found:
+            elif quote_id is not None and not factual_tool_used:
+                answer = _QUOTE_DRAFT_REPLY
+            elif (
+                not factual_tool_used
+                or factual_evidence_missing
+                or not evidence_found
+            ):
                 answer = _NO_EVIDENCE_REPLY
+                citations.clear()
             else:
                 answer = result.content or "Не удалось сформировать ответ."
             _persist_agent_message(session, conversation.id, answer, citations)
@@ -313,7 +325,10 @@ async def run_turn(
                 quote_preview = tool_result["preview"]
             if isinstance(tool_result, dict) and tool_result.get("error"):
                 retrieval_failed = True
-            if _has_citable_evidence(tool_result):
+            has_citable_evidence = _has_citable_evidence(tool_result)
+            if name in _FACTUAL_TOOLS and not has_citable_evidence:
+                factual_evidence_missing = True
+            if has_citable_evidence:
                 evidence_found = True
                 _add_citations(citations, seen_urls, tool_result)
             messages.append({

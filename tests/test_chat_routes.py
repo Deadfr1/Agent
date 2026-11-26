@@ -25,6 +25,7 @@ def _pending_quote(session_token, persist_preview=True):
             title="Support license",
             price=Decimal("100.00"),
             currency="RUB",
+            attributes={"catalog_source": "softline_yml", "catalog_active": True},
         )
         db.add_all([conversation, product])
         db.flush()

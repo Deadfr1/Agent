@@ -25,11 +25,13 @@ def test_exact_sku_ranks_before_title_substring_and_returns_json_evidence():
         title="Business license",
         price=Decimal("125.50"),
         currency="RUB",
+        attributes={"catalog_source": "softline_yml", "catalog_active": True},
     )
     title_match = Product(
         source_key="offer-title",
         sku="SKU-OTHER",
         title="SKU-EXACT add-on",
+        attributes={"catalog_source": "softline_yml", "catalog_active": True},
     )
     db.add_all([exact, title_match])
     db.commit()
@@ -103,7 +105,7 @@ def test_search_excludes_inactive_feed_rows_but_preserves_unknown_availability()
         source_key="external-inactive",
         sku="UNKNOWN",
         title="Лицензия common",
-        attributes={"catalog_active": False},
+        attributes={"catalog_source": "softline_yml", "catalog_active": True},
     )
     db.add_all([inactive, unavailable, unknown])
     db.commit()
@@ -118,6 +120,22 @@ def test_search_excludes_inactive_feed_rows_but_preserves_unknown_availability()
     engine.dispose()
 
 
+def test_search_excludes_untagged_legacy_catalog_rows():
+    engine, db = _session()
+    legacy = Product(
+        source_key="legacy-row",
+        sku="LEGACY-001",
+        title="Legacy catalog license",
+    )
+    db.add(legacy)
+    db.commit()
+
+    assert search_products(db, "LEGACY-001", limit=5) == []
+    assert search_products(db, "Legacy catalog license", limit=5) == []
+    db.close()
+    engine.dispose()
+
+
 def test_search_results_are_capped_at_five():
     engine, db = _session()
     db.add_all(
@@ -125,6 +143,7 @@ def test_search_results_are_capped_at_five():
             source_key=f"monitor-{index}",
             sku=f"MON-{index}",
             title=f"Монитор {index}",
+            attributes={"catalog_source": "softline_yml", "catalog_active": True},
         )
         for index in range(8)
     )
