@@ -137,6 +137,27 @@ class LlmUsage(Base):
     )
 
 
+class ModelCall(Base):
+    __tablename__ = "model_calls"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    conversation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("conversations.id"), nullable=True, index=True
+    )
+    model: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(16), default="succeeded")
+    error_type: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    tool_call_count: Mapped[int] = mapped_column(Integer, default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer)
+    input_rate_per_million: Mapped[Decimal] = mapped_column(Numeric(18, 9))
+    output_rate_per_million: Mapped[Decimal] = mapped_column(Numeric(18, 9))
+    rate_version: Mapped[str] = mapped_column(String(128))
+    cost: Mapped[Decimal] = mapped_column(Numeric(24, 12))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class IngestionRun(Base):
     __tablename__ = "ingestion_runs"
 

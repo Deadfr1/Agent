@@ -1,16 +1,18 @@
 import json
 import logging
+import time
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+import httpx
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.agent.tools import TOOL_SCHEMAS, execute_tool
 from app.config import get_settings
-from app.models import Conversation, LlmUsage, Message
+from app.models import Conversation, LlmUsage, Message, ModelCall
 from app.pii import mask_pii
 
 
@@ -193,13 +195,51 @@ async def run_turn(
                 quote_preview=quote_preview,
             )
 
-        result = await client.complete(messages, TOOL_SCHEMAS)
-        last_result = result
         settings = get_settings()
+        call_started = time.perf_counter()
+        try:
+            result = await client.complete(messages, TOOL_SCHEMAS)
+        except (httpx.HTTPError, RuntimeError, ValueError) as error:
+            session.add(
+                ModelCall(
+                    conversation_id=conversation.id,
+                    model=settings.openrouter_model,
+                    status="failed",
+                    error_type=type(error).__name__,
+                    input_tokens=0,
+                    output_tokens=0,
+                    tool_call_count=0,
+                    latency_ms=round((time.perf_counter() - call_started) * 1000),
+                    input_rate_per_million=Decimal(str(settings.input_token_rate)),
+                    output_rate_per_million=Decimal(str(settings.output_token_rate)),
+                    rate_version=settings.model_rate_version,
+                    cost=Decimal("0"),
+                )
+            )
+            session.commit()
+            raise
+        latency_ms = round((time.perf_counter() - call_started) * 1000)
+        last_result = result
         cost = (
             Decimal(result.input_tokens) * Decimal(str(settings.input_token_rate))
             + Decimal(result.output_tokens) * Decimal(str(settings.output_token_rate))
         ) / Decimal("1000000")
+        session.add(
+            ModelCall(
+                conversation_id=conversation.id,
+                model=result.model,
+                status="succeeded",
+                error_type=None,
+                input_tokens=result.input_tokens,
+                output_tokens=result.output_tokens,
+                tool_call_count=len(result.tool_calls or []),
+                latency_ms=latency_ms,
+                input_rate_per_million=Decimal(str(settings.input_token_rate)),
+                output_rate_per_million=Decimal(str(settings.output_token_rate)),
+                rate_version=settings.model_rate_version,
+                cost=cost,
+            )
+        )
         session.add(
             LlmUsage(
                 conversation_id=conversation.id,

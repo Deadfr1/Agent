@@ -1,9 +1,20 @@
+import math
 import os
 from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+
+def _read_token_rate(name: str) -> float:
+    try:
+        rate = float(os.getenv(name, "0"))
+    except ValueError as error:
+        raise ValueError(f"{name} must be a finite non-negative number") from error
+    if not math.isfinite(rate) or rate < 0:
+        raise ValueError(f"{name} must be a finite non-negative number")
+    return rate
 
 
 @dataclass(frozen=True)
@@ -21,8 +32,10 @@ class Settings:
     openrouter_api_key: str
     openrouter_model: str
     openrouter_timeout: float
+    openrouter_max_output_tokens: int
     input_token_rate: float
     output_token_rate: float
+    model_rate_version: str
     feed_url: str
     kb_urls: tuple[str, ...]
     kb_max_pages: int
@@ -31,6 +44,13 @@ class Settings:
 
 
 def get_settings() -> Settings:
+    input_token_rate = _read_token_rate("INPUT_TOKEN_RATE")
+    output_token_rate = _read_token_rate("OUTPUT_TOKEN_RATE")
+    rate_version = os.getenv("MODEL_RATE_VERSION", "").strip()
+    if input_token_rate == 0 and output_token_rate == 0:
+        rate_version = "unconfigured"
+    elif not rate_version or rate_version.lower() == "unconfigured":
+        rate_version = "custom-unversioned"
     kb_urls = tuple(
         url.strip()
         for url in os.getenv("KB_URLS", "").split(",")
@@ -54,8 +74,12 @@ def get_settings() -> Settings:
         openrouter_api_key=os.getenv("OPENROUTER_API_KEY", ""),
         openrouter_model=os.getenv("OPENROUTER_MODEL", ""),
         openrouter_timeout=float(os.getenv("OPENROUTER_TIMEOUT", "30")),
-        input_token_rate=float(os.getenv("INPUT_TOKEN_RATE", "0")),
-        output_token_rate=float(os.getenv("OUTPUT_TOKEN_RATE", "0")),
+        openrouter_max_output_tokens=int(
+            os.getenv("OPENROUTER_MAX_OUTPUT_TOKENS", "2048")
+        ),
+        input_token_rate=input_token_rate,
+        output_token_rate=output_token_rate,
+        model_rate_version=rate_version,
         feed_url=os.getenv("FEED_URL", "https://store.softline.ru/feeds/Softline.yml.gz"),
         kb_urls=kb_urls,
         kb_max_pages=int(os.getenv("KB_MAX_PAGES", "1000")),

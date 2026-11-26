@@ -22,10 +22,14 @@ class OpenRouterClient:
         model: str,
         timeout: float = 30,
         transport: httpx.AsyncBaseTransport | None = None,
+        max_output_tokens: int = 2048,
     ) -> None:
+        if max_output_tokens <= 0:
+            raise ValueError("max_output_tokens must be positive")
         self.api_key = api_key
         self.model = model
         self.timeout = timeout
+        self.max_output_tokens = max_output_tokens
         self.transport = transport
 
     async def complete(
@@ -50,6 +54,7 @@ class OpenRouterClient:
         payload = {
             "model": self.model,
             "messages": safe_messages,
+            "max_tokens": self.max_output_tokens,
         }
         if tools:
             payload["tools"] = tools

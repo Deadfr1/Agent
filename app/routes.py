@@ -60,6 +60,7 @@ async def chat(
             settings.openrouter_api_key,
             settings.openrouter_model,
             settings.openrouter_timeout,
+            max_output_tokens=settings.openrouter_max_output_tokens,
         )
     else:
         client = None

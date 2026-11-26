@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -58,3 +60,31 @@ def test_masks_pii_before_transport():
     assert result.content == "Ответ"
     assert b"ivan@example.ru" not in captured
     assert b"[EMAIL]" in captured
+
+
+def test_client_limits_generated_tokens_per_completion():
+    captured = None
+
+    async def handler(request):
+        nonlocal captured
+        captured = request.content
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"role": "assistant", "content": "Ответ"}}],
+                "model": "test/model",
+                "usage": {},
+            },
+        )
+
+    client = OpenRouterClient(
+        api_key="test-key",
+        model="test/model",
+        max_output_tokens=1234,
+        transport=httpx.MockTransport(handler),
+    )
+    __import__("asyncio").run(
+        client.complete([{"role": "user", "content": "Привет"}], [])
+    )
+
+    assert json.loads(captured)["max_tokens"] == 1234
