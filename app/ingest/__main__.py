@@ -19,7 +19,15 @@ def main() -> None:
         if args.command == "catalog":
             print(import_catalog(db, settings.feed_url))
         elif args.command == "knowledge":
-            print(import_knowledge(db, list(settings.kb_urls)))
+            result = import_knowledge(
+                db,
+                settings.kb_urls,
+                max_pages=settings.kb_max_pages,
+                max_depth=settings.kb_max_depth,
+            )
+            print(result)
+            if not result.complete:
+                raise SystemExit(1)
         else:
             print(import_examples(db, settings.dialog_examples_dir))
 

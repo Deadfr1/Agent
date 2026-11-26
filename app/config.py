@@ -18,6 +18,8 @@ class Settings:
     output_token_rate: float
     feed_url: str
     kb_urls: tuple[str, ...]
+    kb_max_pages: int
+    kb_max_depth: int
     dialog_examples_dir: str
 
 
@@ -38,5 +40,7 @@ def get_settings() -> Settings:
         output_token_rate=float(os.getenv("OUTPUT_TOKEN_RATE", "0")),
         feed_url=os.getenv("FEED_URL", "https://store.softline.ru/feeds/Softline.yml.gz"),
         kb_urls=kb_urls,
+        kb_max_pages=int(os.getenv("KB_MAX_PAGES", "1000")),
+        kb_max_depth=int(os.getenv("KB_MAX_DEPTH", "8")),
         dialog_examples_dir=os.getenv("DIALOG_EXAMPLES_DIR", "data/dialogues"),
     )
