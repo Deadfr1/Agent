@@ -48,9 +48,16 @@ Imports run explicitly and never replace a working catalog on normal startup:
 python -m app.ingest catalog
 python -m app.ingest knowledge
 python -m app.ingest examples
+python -m app.ingest refresh
 ```
 
 Set `FEED_URL`, comma-separated `KB_URLS`, and `DIALOG_EXAMPLES_DIR` in `.env`.
+`refresh` records the result for each source and exits non-zero if an import
+fails or the knowledge crawl is incomplete. `/health` is liveness; `/ready`
+checks database readiness.
+
+See [docs/runbook.md](docs/runbook.md) for container operation, external
+scheduling, backup/restore, and pilot deployment prerequisites.
 
 ## OpenRouter
 

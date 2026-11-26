@@ -1,7 +1,10 @@
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -9,6 +12,8 @@ from app.auth import router as auth_router, validate_auth_settings
 from app.config import get_settings
 from app.db import Base, engine
 from app.search import ensure_search_indexes
+
+logger = logging.getLogger(__name__)
 
 # Импортируем модели, чтобы они зарегистрировались в Base.metadata
 from app import models  # noqa: F401
@@ -47,6 +52,19 @@ def create_app() -> FastAPI:
     @application.get("/health")
     async def health():
         return {"status": "ok"}
+
+    @application.get("/ready")
+    async def ready():
+        try:
+            with engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+        except SQLAlchemyError as error:
+            logger.exception("Readiness check failed")
+            raise HTTPException(
+                status_code=503,
+                detail="Database is unavailable",
+            ) from error
+        return {"status": "ready"}
 
     return application
 
