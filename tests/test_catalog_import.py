@@ -1,52 +1,113 @@
-from pathlib import Path
+import gzip
+from decimal import Decimal
 
 import pytest
 
-from app.db import Base, engine
+from app.db import SessionLocal
 from app.ingest.catalog import import_catalog
 from app.ingest.knowledge import import_examples
 from app.models import Product
 
 
-def test_catalog_import_upsert_and_missing_optional_fields(tmp_path):
-    Base.metadata.create_all(engine)
-    from app.db import SessionLocal
-
-    feed = tmp_path / "feed.yml"
-    feed.write_text(
-        """
-products:
-  - id: "A-1"
-    sku: "SKU-1"
-    title: "Microsoft 365"
-    vendor: "Microsoft"
-    price: "100.50"
-    currency: "RUB"
-  - id: "A-2"
-    title: "Без цены"
-""",
-        encoding="utf-8",
+def _write_feed(path, offers):
+    xml = (
+        "<yml_catalog><shop>"
+        "<currencies><currency id='RUB' rate='1'/></currencies>"
+        "<categories><category id='7'>Software</category></categories>"
+        f"<offers>{offers}</offers></shop></yml_catalog>"
     )
+    path.write_bytes(gzip.compress(xml.encode("utf-8")))
+
+
+def _offer(offer_id, price, available="true", title="Microsoft 365"):
+    return (
+        f"<offer id='{offer_id}' available='{available}'>"
+        f"<url>https://store.softline.ru/products/{offer_id}</url>"
+        f"<price>{price}</price><currencyId>RUB</currencyId>"
+        "<categoryId>7</categoryId><vendor>Microsoft</vendor>"
+        "<vendorCode>SKU-1</vendorCode>"
+        f"<name>{title}</name>"
+        "<param name='Period'>1 year</param></offer>"
+    )
+
+
+def test_import_catalog_parses_gzipped_yandex_yml(tmp_path):
+    feed = tmp_path / "feed.yml.gz"
+    _write_feed(
+        feed,
+        _offer("A-1", "100.50")
+        + _offer("A-2", "0", available="false", title="Без цены"),
+    )
+
     with SessionLocal() as db:
         result = import_catalog(db, str(feed))
-        assert result.imported == 2
-        assert db.query(Product).filter_by(source_key="A-1").one().price == pytest.approx(100.50)
+        assert result.created == 2
+        assert result.updated == 0
+        assert result.deactivated == 0
+        assert len(result.checksum) == 64
+
+        product = db.query(Product).filter_by(source_key="A-1").one()
+        assert product.sku == "SKU-1"
+        assert product.vendor == "Microsoft"
+        assert product.category == "Software"
+        assert product.price == Decimal("100.50")
+        assert product.currency == "RUB"
+        assert product.source_url == "https://store.softline.ru/products/A-1"
+        assert product.attributes["available"] is True
+        assert product.attributes["catalog_source"] == "softline_yml"
+        assert product.attributes["catalog_active"] is True
+        assert product.attributes["parameters"] == [{"name": "Period", "value": "1 year"}]
+
+        unavailable = db.query(Product).filter_by(source_key="A-2").one()
+        assert unavailable.attributes["available"] is False
+        assert "quantity_on_hand" not in unavailable.attributes
 
 
-def test_failed_import_retains_last_catalog(tmp_path):
-    feed = tmp_path / "bad.yml"
-    feed.write_text("not_a_feed: true\n", encoding="utf-8")
-    from app.db import SessionLocal
+def test_catalog_reimport_updates_offer_and_deactivates_missing_offer(tmp_path):
+    first_feed = tmp_path / "first.yml.gz"
+    _write_feed(first_feed, _offer("A-1", "100.50") + _offer("A-2", "200"))
+    second_feed = tmp_path / "second.yml.gz"
+    _write_feed(second_feed, _offer("A-1", "110.25", title="Updated Microsoft 365"))
 
     with SessionLocal() as db:
-        existing = db.query(Product).filter_by(source_key="existing").one_or_none()
-        if existing is None:
-            db.add(Product(source_key="existing", title="Existing"))
-            db.commit()
+        import_catalog(db, str(first_feed))
+        db.add(Product(
+            source_key="manual-1",
+            title="Manual product",
+            attributes={"catalog_source": "manual"},
+        ))
+        db.commit()
 
-        with pytest.raises(ValueError):
-            import_catalog(db, str(feed))
-        assert db.query(Product).filter_by(source_key="existing").one_or_none() is not None
+        result = import_catalog(db, str(second_feed))
+        assert result.created == 0
+        assert result.updated == 1
+        assert result.deactivated == 1
+
+        updated = db.query(Product).filter_by(source_key="A-1").one()
+        assert updated.title == "Updated Microsoft 365"
+        assert updated.price == Decimal("110.25")
+        assert updated.attributes["catalog_active"] is True
+        missing = db.query(Product).filter_by(source_key="A-2").one()
+        assert missing.attributes["catalog_active"] is False
+        manual = db.query(Product).filter_by(source_key="manual-1").one()
+        assert manual.attributes == {"catalog_source": "manual"}
+
+
+def test_malformed_feed_preserves_last_good_catalog(tmp_path):
+    valid_feed = tmp_path / "valid.yml.gz"
+    _write_feed(valid_feed, _offer("A-1", "100.50"))
+    malformed_feed = tmp_path / "malformed.yml.gz"
+    malformed_feed.write_bytes(gzip.compress(b"<yml_catalog><shop><offers>"))
+
+    with SessionLocal() as db:
+        import_catalog(db, str(valid_feed))
+
+        with pytest.raises(ValueError, match="Malformed catalog feed"):
+            import_catalog(db, str(malformed_feed))
+
+        product = db.query(Product).filter_by(source_key="A-1").one()
+        assert product.price == Decimal("100.50")
+        assert product.attributes["catalog_active"] is True
 
 
 def test_example_import_masks_and_preserves_category(tmp_path):
