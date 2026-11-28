@@ -3,23 +3,135 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Manager workspace</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <title>Входящие — консоль менеджера</title>
+  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/support-ui.css?v=5">
 </head>
-<body>
-  <main class="manager-shell">
-    <aside id="queue"></aside>
-    <section>
-      <h1>Разговоры</h1>
-      <div id="transcript"></div>
-      <button id="takeover">Взять разговор</button>
-      <form id="reply-form">
-        <input name="text" maxlength="4000" required>
-        <button type="submit">Ответить</button>
-      </form>
-      <button id="close">Закрыть</button>
-    </section>
+<body class="manager-page manager-page-v2">
+  <main class="manager-shell manager-shell-v2">
+    <p id="manager-error" class="manager-error" role="alert" hidden></p>
+    <button id="manager-notification" class="manager-notification" type="button" aria-live="polite" hidden></button>
+    <div id="manager-app" class="manager-app manager-app-v2">
+      <nav id="manager-nav" class="manager-nav-v2" aria-label="Навигация по обращениям">
+        <a class="manager-brand" href="/workspace" aria-label="Рабочее пространство">SS</a>
+        <button class="manager-nav-link active" type="button" data-queue-filter="all" aria-label="Все обращения" aria-pressed="true" title="Все обращения">
+          <span aria-hidden="true">▤</span>
+        </button>
+        <button class="manager-nav-link manager-nav-attention" type="button" data-queue-filter="attention" aria-label="Требуют внимания" aria-pressed="false" title="Требуют внимания">
+          <span aria-hidden="true">△</span><span id="attention-count" class="nav-badge" hidden></span>
+        </button>
+        <button class="manager-nav-link manager-nav-active" type="button" data-queue-filter="active" aria-label="В работе" aria-pressed="false" title="В работе">
+          <span aria-hidden="true">♙</span>
+        </button>
+        <button class="manager-nav-link manager-nav-closed" type="button" data-queue-filter="closed" aria-label="Закрытые" aria-pressed="false" title="Закрытые">
+          <span aria-hidden="true">✓</span>
+        </button>
+        <span class="manager-nav-spacer"></span>
+        <a class="manager-nav-link manager-nav-chat" href="/chat" aria-label="Клиентский чат" title="Клиентский чат">
+          <span aria-hidden="true">◌</span>
+        </a>
+      </nav>
+
+      <aside id="queue" class="manager-queue" aria-label="Очередь разговоров">
+        <header class="queue-header queue-header-v2">
+          <p class="eyebrow">Рабочее пространство</p>
+          <h1>Входящие</h1>
+          <p id="queue-count" class="queue-count">Обращений: 0</p>
+        </header>
+        <label class="queue-search">
+          <span aria-hidden="true">⌕</span>
+          <span class="visually-hidden">Поиск по обращениям</span>
+          <input id="queue-search" type="search" placeholder="Поиск по обращениям" autocomplete="off">
+        </label>
+        <input id="queue-filter" type="hidden" value="all">
+        <button id="refresh-queue" class="refresh-queue" type="button" aria-label="Обновить очередь">
+          <span aria-hidden="true">↻</span> Обновить список
+        </button>
+        <div id="conversation-list" class="conversation-list"></div>
+        <p id="queue-empty" class="queue-empty" role="status" hidden>Обращений по этому фильтру нет.</p>
+      </aside>
+
+      <section class="manager-conversation manager-conversation-v2" aria-labelledby="conversation-title">
+        <header class="conversation-header conversation-header-v2">
+          <span class="conversation-icon" aria-hidden="true">◔</span>
+          <div class="conversation-heading">
+            <div class="conversation-title-row">
+              <h2 id="conversation-title">Выберите обращение</h2>
+              <span id="conversation-status" class="conversation-status"></span>
+            </div>
+            <p id="conversation-subtitle">Чат с клиентом</p>
+          </div>
+          <button id="close" class="secondary-button" type="button" disabled>Закрыть</button>
+        </header>
+        <p id="conversation-placeholder" class="conversation-placeholder" role="status">
+          Выберите обращение в очереди.
+        </p>
+        <div id="transcript" class="transcript-v2" aria-live="polite"></div>
+        <div class="conversation-composer conversation-composer-v2">
+          <div class="assistant-state">
+            <span class="assistant-state-icon" aria-hidden="true">▣</span>
+            <span class="assistant-state-copy">
+              <strong id="assistant-state-title">Сейчас отвечает помощник.</strong>
+              <span id="assistant-state-hint">Возьмите разговор, чтобы написать клиенту сами.</span>
+            </span>
+            <button id="takeover" class="takeover-button" type="button" disabled>Взять разговор</button>
+          </div>
+          <form id="reply-form" hidden>
+            <label class="visually-hidden" for="manager-reply">Ответ клиенту</label>
+            <input id="manager-reply" name="text" maxlength="4000" placeholder="Напишите ответ клиенту..." required disabled>
+            <button class="send-reply" type="submit" disabled>Ответить <span aria-hidden="true">↑</span></button>
+          </form>
+        </div>
+      </section>
+
+      <aside id="manager-details" class="manager-details" aria-label="Карточка обращения">
+        <header class="details-header">
+          <span class="quote-icon" aria-hidden="true">▤</span>
+          <div>
+            <p class="eyebrow">Карточка обращения</p>
+            <h2 id="details-title">Кратко</h2>
+          </div>
+        </header>
+        <p id="details-placeholder" class="details-placeholder">Сводка и проект КП появятся после выбора обращения.</p>
+        <section id="conversation-summary" class="conversation-summary conversation-summary-v2" aria-label="Краткая сводка" hidden>
+          <div class="summary-block">
+            <h3>Запрос клиента</h3>
+            <p id="summary-request"></p>
+          </div>
+          <div class="summary-block">
+            <h3>К чему пришли</h3>
+            <p id="summary-outcome"></p>
+          </div>
+          <div class="summary-next">
+            <h3>Следующий шаг</h3>
+            <p id="summary-next-action"></p>
+          </div>
+        </section>
+        <section id="quote-panel" class="quote-panel quote-panel-v2" aria-label="Черновик заявки" hidden>
+          <div class="quote-panel-heading">
+            <h3>Черновик заявки</h3>
+            <span id="quote-status" class="quote-status">На проверке</span>
+          </div>
+          <div id="quote-items" class="quote-items"></div>
+          <div class="quote-total-box">
+            <span>Предварительный итог</span>
+            <strong id="quote-total"></strong>
+          </div>
+          <div id="quote-context" class="quote-context"></div>
+          <a id="quote-print-link" class="quote-print-link" target="_blank" rel="noopener noreferrer">
+            Открыть КП для печати <span aria-hidden="true">↗</span>
+          </a>
+          <button id="quote-approve" class="quote-approve" type="button">
+            Подтвердить и взять в работу
+          </button>
+          <button id="quote-clarify" class="quote-clarify" type="button">
+            Уточнить у клиента
+          </button>
+          <p class="quote-disclaimer">Подтверждение фиксирует проверку менеджером; заказ здесь не создаётся.</p>
+        </section>
+      </aside>
+    </div>
   </main>
-  <script src="/static/manager.js"></script>
+  <script src="/static/manager.js?v=6"></script>
 </body>
 </html>

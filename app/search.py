@@ -158,6 +158,24 @@ def _sqlite_query(query: str) -> str:
     return " AND ".join(f'"{term}"' for term in terms)
 
 
+def _sqlite_or_query(query: str) -> str:
+    terms = dict.fromkeys(
+        term
+        for term in re.findall(r"[^\W_]+", query, flags=re.UNICODE)
+        if len(term) > 2
+    )
+    return " OR ".join(f'"{term}"' for term in terms)
+
+
+def _postgres_or_query(query: str) -> str:
+    terms = dict.fromkeys(
+        term
+        for term in re.findall(r"[^\W_]+", query, flags=re.UNICODE)
+        if len(term) > 2
+    )
+    return " OR ".join(terms)
+
+
 def _product_filters(filters: dict[str, Any]) -> tuple[list[str], dict[str, Any]]:
     clauses: list[str] = []
     params: dict[str, Any] = {}
@@ -291,6 +309,29 @@ def search_products(
         candidate_ids = [
             row.id for row in session.execute(text(sql), params).all()
         ]
+        if not candidate_ids and not products:
+            fallback_query = (
+                _sqlite_or_query(query)
+                if dialect == "sqlite"
+                else _postgres_or_query(query)
+            )
+            if fallback_query:
+                fallback_sql = (
+                    sql
+                    if dialect == "sqlite"
+                    else sql.replace(
+                        "plainto_tsquery('russian', :query)",
+                        "websearch_to_tsquery('russian', :query)",
+                    )
+                )
+                fallback_params = {**params, "query": fallback_query}
+                candidate_ids = [
+                    row.id
+                    for row in session.execute(
+                        text(fallback_sql),
+                        fallback_params,
+                    ).all()
+                ]
         if candidate_ids:
             candidate_products = {
                 product.id: product
@@ -307,6 +348,7 @@ def search_knowledge(
     session: Session,
     query: str,
     limit: int = 5,
+    product_domain: str | None = None,
 ) -> list[KnowledgeEvidence]:
     query = (query or "").strip()
     limit = _search_limit(limit)
@@ -318,29 +360,55 @@ def search_knowledge(
         fts_query = _sqlite_query(query)
         if not fts_query:
             return []
+        domain_filter = ""
+        params = {"query": fts_query, "limit": limit}
+        if product_domain is not None:
+            domain_filter = (
+                "AND json_extract(chunk.metadata_json, '$.product_domain') "
+                "= :product_domain"
+            )
+            params["product_domain"] = product_domain
         sql = """
             SELECT chunk.id
             FROM kb_chunks AS chunk
             JOIN knowledge_search ON knowledge_search.rowid = chunk.id
             WHERE knowledge_search MATCH :query
                 AND json_extract(chunk.metadata_json, '$.kind') = 'knowledge'
+                {domain_filter}
             ORDER BY bm25(knowledge_search), chunk.id
             LIMIT :limit
-        """
-        params = {"query": fts_query, "limit": limit}
+        """.format(domain_filter=domain_filter)
+        fallback_sql = sql
+        fallback_query = _sqlite_or_query(query)
     else:
         vector = "to_tsvector('russian', coalesce(title, '') || ' ' || text)"
+        domain_filter = ""
+        params = {"query": query, "limit": limit}
+        if product_domain is not None:
+            domain_filter = "AND metadata_json ->> 'product_domain' = :product_domain"
+            params["product_domain"] = product_domain
         sql = f"""
             SELECT id
             FROM kb_chunks
             WHERE metadata_json ->> 'kind' = 'knowledge'
+                {domain_filter}
                 AND {vector} @@ plainto_tsquery('russian', :query)
             ORDER BY ts_rank({vector}, plainto_tsquery('russian', :query)) DESC, id
             LIMIT :limit
         """
-        params = {"query": query, "limit": limit}
+        fallback_sql = sql.replace(
+            "plainto_tsquery('russian', :query)",
+            "websearch_to_tsquery('russian', :query)",
+        )
+        fallback_query = _postgres_or_query(query)
 
     chunk_ids = [row.id for row in session.execute(text(sql), params).all()]
+    if not chunk_ids and product_domain is not None and fallback_query:
+        fallback_params = {**params, "query": fallback_query}
+        chunk_ids = [
+            row.id
+            for row in session.execute(text(fallback_sql), fallback_params).all()
+        ]
     if not chunk_ids:
         return []
     chunks = {

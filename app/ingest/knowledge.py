@@ -135,6 +135,8 @@ def _normalise_path(path: str) -> str:
     normalised = posixpath.normpath(decoded)
     if not normalised.startswith("/"):
         normalised = f"/{normalised}"
+    if normalised == "/ru-ru":
+        return "/ru-ru/"
     if path.endswith("/") and normalised != "/":
         normalised += "/"
     return normalised

@@ -160,7 +160,10 @@ def test_grounded_evaluation_case(case):
 
         if len(client.calls) > 1:
             tool_messages = [
-                message for message in client.calls[1] if message["role"] == "tool"
+                message
+                for message in client.calls[1]
+                if message["role"] == "tool"
+                and message["tool_call_id"] == case["id"]
             ]
             assert len(tool_messages) == 1
             tool_result = json.loads(tool_messages[0]["content"])

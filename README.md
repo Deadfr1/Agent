@@ -11,12 +11,14 @@ Copy-Item .env.example .env
 python -m uvicorn app.main:app --reload
 ```
 
-Open `http://localhost:8000/chat`. The manager workspace is at
+Open `http://localhost:8000/workspace` to choose between the customer chat at
+`http://localhost:8000/chat` and the manager workspace at
 `http://localhost:8000/manager`. The default passwordless mode is for local
 development only. Do not expose it publicly.
 
-SQLite is the default local database. For PostgreSQL set `DATABASE_URL`, for
-example `postgresql+psycopg2://app:app@localhost:5432/support_agent`.
+The local database defaults to `sqlite:///./real-data-ui-live.sqlite`, which
+contains the full imported product catalog. For PostgreSQL set `DATABASE_URL`,
+for example `postgresql+psycopg2://app:app@localhost:5432/support_agent`.
 
 ## Manager access
 
@@ -54,20 +56,42 @@ python -m app.ingest refresh
 Set `FEED_URL`, comma-separated `KB_URLS`, and `DIALOG_EXAMPLES_DIR` in `.env`.
 The default catalog feed is `https://store.softline.ru/feeds/Softline.yml.gz`;
 default knowledge roots are the Softline Docs root and Store delivery page.
+The catalog availability flag is not a stock guarantee. Product links and
+recommendations are shown only after the official Store page is refreshed and
+confirms fresh in-stock evidence, compatibility with the stated device, and
+purchase eligibility for the stated buyer type.
 `refresh` records the result for each source and exits non-zero if an import
 fails or the knowledge crawl is incomplete. `/health` is liveness; `/ready`
 checks database readiness.
+
+For the real-data QA workflow, run the app and catalog scheduler in separate
+PowerShell terminals with the same database URL. The scheduler imports the
+catalog immediately, then repeats every six hours by default:
+
+```powershell
+$env:DATABASE_URL = "sqlite:///./real-data-ui-live.sqlite"
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8006
+```
+
+```powershell
+$env:DATABASE_URL = "sqlite:///./real-data-ui-live.sqlite"
+$env:CATALOG_REFRESH_INTERVAL_HOURS = "6"
+python -m app.ingest schedule
+```
 
 See [docs/runbook.md](docs/runbook.md) for container operation, external
 scheduling, backup/restore, and pilot deployment prerequisites.
 
 ## OpenRouter
 
-Set `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, and optional token rates:
+Set `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, and optional token rates. When
+OpenRouter requires a proxy, set `OPENROUTER_PROXY` to a SOCKS5 or HTTP proxy
+URL in the ignored local `.env` file. Keep its credentials out of source control:
 
 ```text
 OPENROUTER_API_KEY=...
-OPENROUTER_MODEL=provider/model
+OPENROUTER_MODEL=qwen/qwen3.8-flash
+OPENROUTER_PROXY=socks5://user:password@proxy.example:1080
 OPENROUTER_MAX_OUTPUT_TOKENS=2048
 INPUT_TOKEN_RATE=0
 OUTPUT_TOKEN_RATE=0

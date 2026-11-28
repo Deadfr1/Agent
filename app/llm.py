@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -23,6 +23,7 @@ class OpenRouterClient:
         timeout: float = 30,
         transport: httpx.AsyncBaseTransport | None = None,
         max_output_tokens: int = 2048,
+        proxy: str | None = None,
     ) -> None:
         if max_output_tokens <= 0:
             raise ValueError("max_output_tokens must be positive")
@@ -31,11 +32,14 @@ class OpenRouterClient:
         self.timeout = timeout
         self.max_output_tokens = max_output_tokens
         self.transport = transport
+        self.proxy = proxy
 
     async def complete(
         self,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
+        *,
+        tool_choice: Literal["none"] | None = None,
     ) -> CompletionResult:
         safe_messages = []
         for message in messages:
@@ -58,9 +62,12 @@ class OpenRouterClient:
         }
         if tools:
             payload["tools"] = tools
+        if tool_choice is not None:
+            payload["tool_choice"] = tool_choice
 
         async with httpx.AsyncClient(
             timeout=self.timeout,
+            proxy=self.proxy or None,
             transport=self.transport,
         ) as client:
             response = await client.post(

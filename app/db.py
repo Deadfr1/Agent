@@ -9,7 +9,7 @@ load_dotenv()
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "sqlite:///./support_agent.db",
+    "sqlite:///./real-data-ui-live.sqlite",
 )
 
 engine = create_engine(

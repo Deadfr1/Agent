@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.db import Base, SessionLocal, engine
 from app.ingest.catalog import import_catalog
 from app.ingest.knowledge import import_examples, import_knowledge
+from app.ingest.scheduler import run_catalog_scheduler
 from app.models import IngestionRun, KbChunk
 
 logger = logging.getLogger(__name__)
@@ -155,6 +156,15 @@ def _refresh() -> None:
         raise SystemExit(1)
 
 
+def _schedule_catalog_refresh(interval_hours: float) -> None:
+    Base.metadata.create_all(bind=engine)
+    run_catalog_scheduler(
+        interval_hours,
+        run_once=lambda: _run_import("catalog", _catalog_result),
+        wait=time.sleep,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -162,11 +172,15 @@ def main() -> None:
     sub.add_parser("knowledge")
     sub.add_parser("examples")
     sub.add_parser("refresh")
+    sub.add_parser("schedule")
     args = parser.parse_args()
     settings = get_settings()
 
     if args.command == "refresh":
         _refresh()
+        return
+    if args.command == "schedule":
+        _schedule_catalog_refresh(settings.catalog_refresh_interval_hours)
         return
 
     with SessionLocal() as db:

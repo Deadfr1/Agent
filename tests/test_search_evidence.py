@@ -79,6 +79,74 @@ def test_russian_knowledge_search_excludes_examples_and_returns_excerpt():
     engine.dispose()
 
 
+def test_knowledge_search_can_scope_results_to_product_domain():
+    engine, db = _session()
+    store_policy = KbChunk(
+        title="Store order payment",
+        source_url="https://store.softline.ru/delivery_info/",
+        text="Payment for a store order can be made by card.",
+        metadata_json={
+            "kind": "knowledge",
+            "product_domain": "store_delivery",
+            "audience": "store_customer",
+        },
+    )
+    docs_policy = KbChunk(
+        title="Subscription order payment",
+        source_url="https://docs.softline.com/ru-ru/subscriptions/payment",
+        text="Payment for a subscription order can be made from the client balance.",
+        metadata_json={
+            "kind": "knowledge",
+            "product_domain": "softline_docs",
+            "audience": "public_docs",
+        },
+    )
+    db.add_all([store_policy, docs_policy])
+    db.commit()
+
+    evidence = search_knowledge(
+        db, "payment order", limit=5, product_domain="store_delivery"
+    )
+
+    assert [item.chunk_id for item in evidence] == [store_policy.id]
+    db.close()
+    engine.dispose()
+
+
+def test_scoped_knowledge_search_falls_back_to_partial_keyword_match():
+    engine, db = _session()
+    store_policy = KbChunk(
+        title="Store order payments",
+        source_url="https://store.softline.ru/delivery_info/",
+        text="Available payment options include a bank card.",
+        metadata_json={
+            "kind": "knowledge",
+            "product_domain": "store_delivery",
+            "audience": "store_customer",
+        },
+    )
+    docs_policy = KbChunk(
+        title="Subscription payment methods",
+        source_url="https://docs.softline.com/ru-ru/subscriptions/payment",
+        text="Payment methods for subscription orders.",
+        metadata_json={
+            "kind": "knowledge",
+            "product_domain": "softline_docs",
+            "audience": "public_docs",
+        },
+    )
+    db.add_all([store_policy, docs_policy])
+    db.commit()
+
+    evidence = search_knowledge(
+        db, "payment methods", limit=5, product_domain="store_delivery"
+    )
+
+    assert [item.chunk_id for item in evidence] == [store_policy.id]
+    db.close()
+    engine.dispose()
+
+
 def test_search_excludes_inactive_feed_rows_but_preserves_unknown_availability():
     engine, db = _session()
     inactive = Product(
@@ -150,5 +218,27 @@ def test_search_results_are_capped_at_five():
     db.commit()
 
     assert len(search_products(db, "Монитор", limit=50)) == 5
+    db.close()
+    engine.dispose()
+
+
+def test_product_search_falls_back_to_relevant_terms_when_full_query_has_no_match():
+    engine, db = _session()
+    kaspersky = Product(
+        source_key="kaspersky-standard-renewal",
+        sku="KASPERSKY-100",
+        title="Kaspersky Endpoint Security для бизнеса Стандартный на 2 года",
+        attributes={"catalog_source": "softline_yml", "catalog_active": True},
+    )
+    db.add(kaspersky)
+    db.commit()
+
+    evidence = search_products(
+        db,
+        "Kaspersky Endpoint Security business 100 users 3 years",
+        limit=5,
+    )
+
+    assert [item.sku for item in evidence] == ["KASPERSKY-100"]
     db.close()
     engine.dispose()

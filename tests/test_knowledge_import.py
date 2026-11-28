@@ -15,6 +15,52 @@ from app.models import KbChunk
 ROOT = "https://docs.softline.com/ru-ru/"
 
 
+def test_knowledge_roots_default_to_official_sources_when_unset_or_blank(monkeypatch):
+    expected = (
+        "https://docs.softline.com/ru-ru/",
+        "https://store.softline.ru/delivery_info/",
+    )
+
+    monkeypatch.delenv("KB_URLS", raising=False)
+    assert get_settings().kb_urls == expected
+
+    monkeypatch.setenv("KB_URLS", "  ")
+    assert get_settings().kb_urls == expected
+
+
+def test_knowledge_roots_keep_explicit_configuration(monkeypatch):
+    custom_roots = "https://docs.softline.com/ru-ru/subscriptions/"
+    monkeypatch.setenv("KB_URLS", custom_roots)
+
+    assert get_settings().kb_urls == (custom_roots,)
+
+
+def test_crawler_deduplicates_docs_root_with_or_without_trailing_slash():
+    root_alias = ROOT.rstrip("/")
+    page = (
+        "<html><main><h1>Root article</h1>"
+        '<a href="/ru-ru">Root alias</a>'
+        "<p>Public support information.</p></main></html>"
+    )
+    client, requests = _client({
+        ROOT: page,
+        root_alias: page,
+    })
+
+    with SessionLocal() as db:
+        result = import_knowledge(db, [ROOT], client=client)
+        chunks = (
+            db.query(KbChunk)
+            .filter(KbChunk.source_url.in_([ROOT, root_alias]))
+            .all()
+        )
+
+    client.close()
+    assert requests == [ROOT]
+    assert result.imported_pages == 1
+    assert len(chunks) == 1
+
+
 def test_knowledge_crawl_limits_are_configurable(monkeypatch):
     monkeypatch.setenv("KB_MAX_PAGES", "42")
     monkeypatch.setenv("KB_MAX_DEPTH", "5")

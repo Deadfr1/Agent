@@ -3,18 +3,54 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Store Softline — Support</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <title>Чат с ассистентом</title>
+  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/support-ui.css?v=5">
 </head>
-<body>
-  <main class="chat-shell">
-    <h1>Чат поддержки</h1>
-    <div id="messages" class="messages" aria-live="polite"></div>
-    <form id="chat-form">
-      <input id="chat-input" name="text" maxlength="4000" placeholder="Опишите задачу" required>
-      <button type="submit">Отправить</button>
-    </form>
+<body class="chat-page chat-page-v2">
+  <main class="chat-shell chat-shell-v2">
+    <header class="chat-header chat-header-v2">
+      <div class="assistant-avatar" aria-hidden="true">▣</div>
+      <div class="chat-heading">
+        <h1>Ассистент</h1>
+        <p>Подбирает лицензии и помогает собрать заявку</p>
+      </div>
+      <span class="assistant-status"><span aria-hidden="true"></span> На связи</span>
+      <div class="chat-header-actions">
+        <a class="chat-switch" href="/manager" aria-label="Консоль менеджера" title="Консоль менеджера">◌</a>
+        <form action="/chat/new" method="post">
+          <button class="new-chat-button" type="submit" aria-label="Начать новый чат" title="Новый чат">
+            <span aria-hidden="true">＋</span>
+          </button>
+        </form>
+      </div>
+    </header>
+
+    <section class="chat-workspace" aria-label="Чат с ассистентом">
+      <section class="chat-thread" aria-label="Переписка">
+        <div id="messages" class="messages messages-v2" aria-live="polite">
+          <div id="welcome-message" class="message agent welcome-message">
+            <div class="message-text">Здравствуйте! Опишите задачу — помогу разобраться и подберу следующий шаг.</div>
+          </div>
+        </div>
+      </section>
+
+      <p id="chat-error" class="chat-error" role="alert" hidden></p>
+      <div id="quick-actions" class="quick-actions" aria-label="Быстрые ответы"></div>
+      <form id="chat-form" class="chat-composer chat-composer-v2">
+        <label class="visually-hidden" for="chat-input">Ваше сообщение</label>
+        <textarea id="chat-input" name="text" maxlength="4000" rows="1" placeholder="Напишите сообщение..." required></textarea>
+        <button type="submit" aria-label="Отправить сообщение"><span aria-hidden="true">➤</span></button>
+      </form>
+      <p class="chat-hint">Ассистент готовит черновик. Цены и наличие подтверждает менеджер.</p>
+    </section>
+
+    <template id="product-carousel-template">
+      <section class="product-recommendations" role="region" aria-label="Рекомендованные товары">
+        <div class="product-carousel" role="list" tabindex="0"></div>
+      </section>
+    </template>
   </main>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=5"></script>
 </body>
 </html>

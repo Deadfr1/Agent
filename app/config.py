@@ -6,6 +6,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+_DEFAULT_KB_URLS = (
+    "https://docs.softline.com/ru-ru/",
+    "https://store.softline.ru/delivery_info/",
+)
+
 
 def _read_token_rate(name: str) -> float:
     try:
@@ -31,12 +36,14 @@ class Settings:
     pilot_manager_emails: tuple[str, ...]
     openrouter_api_key: str
     openrouter_model: str
+    openrouter_proxy: str
     openrouter_timeout: float
     openrouter_max_output_tokens: int
     input_token_rate: float
     output_token_rate: float
     model_rate_version: str
     feed_url: str
+    catalog_refresh_interval_hours: float
     kb_urls: tuple[str, ...]
     kb_max_pages: int
     kb_max_depth: int
@@ -51,15 +58,23 @@ def get_settings() -> Settings:
         rate_version = "unconfigured"
     elif not rate_version or rate_version.lower() == "unconfigured":
         rate_version = "custom-unversioned"
+    configured_kb_urls = os.getenv("KB_URLS", "").strip()
     kb_urls = tuple(
         url.strip()
-        for url in os.getenv("KB_URLS", "").split(",")
+        for url in (
+            configured_kb_urls.split(",")
+            if configured_kb_urls
+            else _DEFAULT_KB_URLS
+        )
         if url.strip()
     )
     return Settings(
         app_env=os.getenv("APP_ENV", "development").strip().lower(),
         auth_mode=os.getenv("AUTH_MODE", "disabled").strip().lower(),
-        database_url=os.getenv("DATABASE_URL", "sqlite:///./support_agent.db"),
+        database_url=os.getenv(
+            "DATABASE_URL",
+            "sqlite:///./real-data-ui-live.sqlite",
+        ),
         secret_key=os.getenv("SECRET_KEY", "change-me"),
         oidc_issuer=os.getenv("OIDC_ISSUER", "").strip(),
         oidc_client_id=os.getenv("OIDC_CLIENT_ID", "").strip(),
@@ -73,6 +88,7 @@ def get_settings() -> Settings:
         ),
         openrouter_api_key=os.getenv("OPENROUTER_API_KEY", ""),
         openrouter_model=os.getenv("OPENROUTER_MODEL", ""),
+        openrouter_proxy=os.getenv("OPENROUTER_PROXY", "").strip(),
         openrouter_timeout=float(os.getenv("OPENROUTER_TIMEOUT", "30")),
         openrouter_max_output_tokens=int(
             os.getenv("OPENROUTER_MAX_OUTPUT_TOKENS", "2048")
@@ -81,6 +97,9 @@ def get_settings() -> Settings:
         output_token_rate=output_token_rate,
         model_rate_version=rate_version,
         feed_url=os.getenv("FEED_URL", "https://store.softline.ru/feeds/Softline.yml.gz"),
+        catalog_refresh_interval_hours=float(
+            os.getenv("CATALOG_REFRESH_INTERVAL_HOURS", "6")
+        ),
         kb_urls=kb_urls,
         kb_max_pages=int(os.getenv("KB_MAX_PAGES", "1000")),
         kb_max_depth=int(os.getenv("KB_MAX_DEPTH", "8")),

@@ -7,7 +7,7 @@ from app.models import Product, QuoteDraft, QuoteItem
 from app.search import is_active_product
 
 
-def _format_amount(value: Decimal) -> str:
+def format_amount(value: Decimal) -> str:
     return format(value.normalize(), "f")
 
 
@@ -98,12 +98,12 @@ def quote_preview_text(quote: QuoteDraft) -> str:
     for item in quote.items:
         currency = item.product.currency or ""
         unit = (
-            f"{_format_amount(item.unit_price)} {currency}".strip()
+            f"{format_amount(item.unit_price)} {currency}".strip()
             if item.unit_price is not None
             else "цена уточняется"
         )
         total = (
-            f"{_format_amount(item.line_total)} {currency}".strip()
+            f"{format_amount(item.line_total)} {currency}".strip()
             if item.line_total is not None
             else "сумма уточняется"
         )
@@ -116,7 +116,7 @@ def quote_preview_text(quote: QuoteDraft) -> str:
         "",
     )
     total = (
-        f"{_format_amount(quote.grand_total)} {currency}".strip()
+        f"{format_amount(quote.grand_total)} {currency}".strip()
         if quote.grand_total is not None
         else "уточняется"
     )

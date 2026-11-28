@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Проект коммерческого предложения</title>
+  <style>
+    body { max-width: 900px; margin: 32px auto; padding: 0 24px; color: #17212b; font: 14px Arial, sans-serif; }
+    .notice { padding: 12px; border: 1px solid #b54708; background: #fff7ed; color: #7a2e0e; }
+    table { width: 100%; margin: 24px 0; border-collapse: collapse; }
+    th, td { padding: 10px 8px; border: 1px solid #98a2b3; text-align: left; }
+    .amount { text-align: right; white-space: nowrap; }
+    @media print { body { margin: 0; padding: 0; } .no-print { display: none; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Коммерческое предложение</h1>
+    <p class="notice"><strong>Проект КП — требуется проверка менеджером.</strong> Цена, наличие, НДС и условия не считаются подтвержденными этим документом.</p>
+    <p>Получатель: {{ quote.buyer_fields.get("organization") or "Не указан" }}</p>
+    <p>Дата подготовки: {{ today }}</p>
+  </header>
+  <table>
+    <thead>
+      <tr>
+        <th>Артикул</th>
+        <th>Наименование</th>
+        <th>Количество</th>
+        <th>Цена</th>
+        <th>Сумма</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in quote.items %}
+      <tr>
+        <td>{{ item.sku or "—" }}</td>
+        <td>{{ item.title }}</td>
+        <td>{{ item.quantity }}</td>
+        <td class="amount">
+          {% if item.unit_price is not none %}{{ format_amount(item.unit_price) }} {{ item.product.currency or "" }}{% else %}Уточняется{% endif %}
+        </td>
+        <td class="amount">
+          {% if item.line_total is not none %}{{ format_amount(item.line_total) }} {{ item.product.currency or "" }}{% else %}Уточняется{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="amount"><strong>Итого:</strong>
+    {% if quote.grand_total is not none %}{{ format_amount(quote.grand_total) }}{% else %}Уточняется{% endif %}
+  </p>
+  <p><strong>В т.ч. НДС:</strong>
+    {% if quote.vat is not none %}{{ format_amount(quote.vat) }}{% else %}не рассчитан — требуется подтверждение менеджера{% endif %}
+  </p>
+  <h2>Условия оплаты</h2>
+  <p>Требуют согласования менеджером.</p>
+  <h2>Срок поставки</h2>
+  <p>Требует подтверждения по наличию и условиям поставки.</p>
+  <h2>Срок действия предложения</h2>
+  <p>Требует согласования менеджером.</p>
+  <p class="no-print"><button type="button" onclick="window.print()">Печать</button></p>
+</body>
+</html>

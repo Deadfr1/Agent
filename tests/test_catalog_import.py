@@ -139,3 +139,35 @@ def test_example_import_masks_and_preserves_category(tmp_path):
     with SessionLocal() as db:
         count = import_examples(db, str(examples))
         assert count == 1
+
+
+def test_catalog_reimport_preserves_cached_page_details(tmp_path):
+    first_feed = tmp_path / "first.yml.gz"
+    _write_feed(first_feed, _offer("A-1", "100.50"))
+    second_feed = tmp_path / "second.yml.gz"
+    _write_feed(second_feed, _offer("A-1", "110.25", title="Updated cartridge"))
+    page_details = {
+        "source_url": "https://store.softline.ru/cactus/cs-w2120a-503722/",
+        "checked_at": "2026-11-27T12:00:00",
+        "buyer_eligibility": {
+            "allowed_buyer_types": ["individual_entrepreneur", "legal_entity"],
+            "text": "Доступно только юридическим лицам и ИП",
+            "source_url": "https://store.softline.ru/cactus/cs-w2120a-503722/",
+        },
+        "benefits": [],
+        "related_products": [],
+    }
+
+    with SessionLocal() as db:
+        import_catalog(db, str(first_feed))
+        product = db.query(Product).filter_by(source_key="A-1").one()
+        product.attributes = {**product.attributes, "page_details": page_details}
+        db.commit()
+
+        result = import_catalog(db, str(second_feed))
+
+        updated = db.query(Product).filter_by(source_key="A-1").one()
+        assert result.updated == 1
+        assert updated.title == "Updated cartridge"
+        assert updated.price == Decimal("110.25")
+        assert updated.attributes["page_details"] == page_details

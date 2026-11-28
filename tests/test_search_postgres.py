@@ -81,20 +81,45 @@ def test_postgres_russian_full_text_search_when_configured():
                 title=f"Порядок {marker}",
                 source_url=f"https://store.softline.ru/delivery_info/{marker}",
                 text=f"Доставка заказа {marker}.",
-                metadata_json={"kind": "knowledge"},
+                metadata_json={
+                    "kind": "knowledge",
+                    "product_domain": "store_delivery",
+                },
             )
             strong_match = KbChunk(
                 title=f"Доставка {marker}",
                 source_url=f"https://store.softline.ru/delivery_info/{marker}/strong",
                 text=f"Доставка и доставка заказа {marker}.",
-                metadata_json={"kind": "knowledge"},
+                metadata_json={
+                    "kind": "knowledge",
+                    "product_domain": "store_delivery",
+                },
             )
-            db.add_all([weak_match, strong_match])
+            docs_match = KbChunk(
+                title=f"Доставка {marker} docs",
+                source_url=f"https://docs.softline.com/ru-ru/delivery/{marker}",
+                text=f"Доставка заказа {marker} in docs.",
+                metadata_json={
+                    "kind": "knowledge",
+                    "product_domain": "softline_docs",
+                },
+            )
+            db.add_all([weak_match, strong_match, docs_match])
             db.flush()
 
             results = search_knowledge(db, "доставка", limit=5)
 
             assert [item.chunk_id for item in results[:2]] == [
+                strong_match.id,
+                weak_match.id,
+            ]
+            store_results = search_knowledge(
+                db,
+                "доставка",
+                limit=5,
+                product_domain="store_delivery",
+            )
+            assert [item.chunk_id for item in store_results] == [
                 strong_match.id,
                 weak_match.id,
             ]

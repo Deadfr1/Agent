@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 support_agent.db
 .env
+/real-data-ui-live.sqlite
+/real-data-ui-live.sqlite-shm
+/real-data-ui-live.sqlite-wal

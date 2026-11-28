@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.types import JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -50,6 +50,28 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     conversation: Mapped["Conversation"] = relationship(back_populates="messages")
+    product_cards: Mapped[list["MessageProductCard"]] = relationship(
+        back_populates="message",
+        cascade="all, delete-orphan",
+        order_by="MessageProductCard.position",
+    )
+
+
+class MessageProductCard(Base):
+    __tablename__ = "message_product_cards"
+    __table_args__ = (
+        UniqueConstraint("message_id", "position"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
+    product_id: Mapped[int] = mapped_column(ForeignKey("products.id"), index=True)
+    position: Mapped[int] = mapped_column(Integer)
+    snapshot: Mapped[dict] = mapped_column(JsonType)
+
+    message: Mapped["Message"] = relationship(back_populates="product_cards")
 
 
 class Product(Base):

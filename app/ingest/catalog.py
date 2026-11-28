@@ -206,6 +206,12 @@ def import_catalog(session: Session, source: str) -> ImportResult:
                 session.add(Product(**fields, imported_at=imported_at))
                 created += 1
             else:
+                attributes = product.attributes if isinstance(product.attributes, dict) else {}
+                if "page_details" in attributes:
+                    fields["attributes"] = {
+                        **fields["attributes"],
+                        "page_details": attributes["page_details"],
+                    }
                 for name, value in fields.items():
                     setattr(product, name, value)
                 product.imported_at = imported_at
